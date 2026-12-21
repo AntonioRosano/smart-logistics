@@ -1,0 +1,140 @@
+package com.smartlogistics;
+
+import com.smartlogistics.dto.CreateDraftRequestDTO;
+import com.smartlogistics.dto.ParcelRequestDTO;
+import com.smartlogistics.dto.ShipmentResponseDTO;
+import com.smartlogistics.model.Priority;
+import com.smartlogistics.model.ShipmentStatus;
+import com.smartlogistics.model.User;
+import com.smartlogistics.model.Zone;
+import com.smartlogistics.repository.ParcelRepository;
+import com.smartlogistics.repository.ShipmentRepository;
+import com.smartlogistics.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class LogisticsSessionStateTest {
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private ShipmentRepository shipmentRepository;
+
+    @Autowired
+    private ParcelRepository parcelRepository;
+
+    @Test
+    void draftAddRemoveParcelsAndConfirmLifecycle() {
+        RestClient client = RestClient.create("http://localhost:" + port);
+        User demoClient = userRepository.findByUsername("client1").orElseThrow();
+        Long createdShipmentId = null;
+
+        try {
+            // 1. Create empty DRAFT
+            CreateDraftRequestDTO draftReq = new CreateDraftRequestDTO(
+                    demoClient.getId(), Zone.NORD, Priority.EXPRESS, List.of()
+            );
+            ResponseEntity<ShipmentResponseDTO> draftRes = client.post()
+                    .uri("/api/logistics/shipments/draft")
+                    .body(draftReq)
+                    .retrieve()
+                    .toEntity(ShipmentResponseDTO.class);
+
+            assertEquals(201, draftRes.getStatusCode().value());
+            ShipmentResponseDTO draft = draftRes.getBody();
+            assertNotNull(draft);
+            createdShipmentId = draft.id();
+            assertEquals(ShipmentStatus.DRAFT, draft.status());
+            assertTrue(draft.trackingCode().startsWith("TRK-"));
+            assertTrue(draft.parcels().isEmpty());
+
+            // 2. Confirming an empty draft must fail with 400
+            Long emptyId = createdShipmentId;
+            HttpClientErrorException emptyConfirmEx = assertThrows(
+                    HttpClientErrorException.BadRequest.class,
+                    () -> client.post()
+                            .uri("/api/logistics/shipments/{id}/confirm", emptyId)
+                            .retrieve()
+                            .toBodilessEntity()
+            );
+            assertEquals(400, emptyConfirmEx.getStatusCode().value());
+
+            // 3. Add two parcels
+            ShipmentResponseDTO afterFirst = client.post()
+                    .uri("/api/logistics/shipments/{id}/parcels", createdShipmentId)
+                    .body(new ParcelRequestDTO(2.0, "30x20x10", "Laptop"))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(afterFirst);
+            assertEquals(1, afterFirst.parcels().size());
+
+            ShipmentResponseDTO afterSecond = client.post()
+                    .uri("/api/logistics/shipments/{id}/parcels", createdShipmentId)
+                    .body(new ParcelRequestDTO(0.5, "10x10x5", "Charger"))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(afterSecond);
+            assertEquals(2, afterSecond.parcels().size());
+
+            // 4. Remove the second parcel
+            Long secondParcelId = afterSecond.parcels().get(1).id();
+            ShipmentResponseDTO afterRemove = client.delete()
+                    .uri("/api/logistics/shipments/{id}/parcels/{parcelId}", createdShipmentId, secondParcelId)
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(afterRemove);
+            assertEquals(1, afterRemove.parcels().size());
+
+            // 5. Confirm shipment (Remote Facade coarse-grained response)
+            ShipmentResponseDTO confirmed = client.post()
+                    .uri("/api/logistics/shipments/{id}/confirm", createdShipmentId)
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(confirmed);
+            assertEquals(ShipmentStatus.CONFIRMED, confirmed.status());
+            assertEquals(1, confirmed.parcels().size());
+
+            // 6. Adding a parcel after confirmation must fail with 400
+            Long confirmedId = createdShipmentId;
+            assertThrows(
+                    HttpClientErrorException.BadRequest.class,
+                    () -> client.post()
+                            .uri("/api/logistics/shipments/{id}/parcels", confirmedId)
+                            .body(new ParcelRequestDTO(1.0, "10x10x10", "Late item"))
+                            .retrieve()
+                            .toBodilessEntity()
+            );
+
+            // 7. GET /{id} returns full shipment with parcels
+            ShipmentResponseDTO fetched = client.get()
+                    .uri("/api/logistics/shipments/{id}", createdShipmentId)
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(fetched);
+            assertEquals(ShipmentStatus.CONFIRMED, fetched.status());
+            assertEquals(1, fetched.parcels().size());
+        } finally {
+            if (createdShipmentId != null) {
+                parcelRepository.deleteAll(parcelRepository.findByShipmentId(createdShipmentId));
+                shipmentRepository.deleteById(createdShipmentId);
+            }
+        }
+    }
+}

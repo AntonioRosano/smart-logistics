@@ -1,0 +1,150 @@
+package com.smartlogistics.service;
+
+import com.smartlogistics.dto.CreateDraftRequestDTO;
+import com.smartlogistics.dto.ParcelRequestDTO;
+import com.smartlogistics.dto.ParcelResponseDTO;
+import com.smartlogistics.dto.ShipmentResponseDTO;
+import com.smartlogistics.exception.InvalidOperationException;
+import com.smartlogistics.exception.ResourceNotFoundException;
+import com.smartlogistics.model.Parcel;
+import com.smartlogistics.model.Shipment;
+import com.smartlogistics.model.ShipmentStatus;
+import com.smartlogistics.repository.ParcelRepository;
+import com.smartlogistics.repository.ShipmentRepository;
+import com.smartlogistics.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class ShipmentService {
+
+    private final ShipmentRepository shipmentRepository;
+    private final ParcelRepository parcelRepository;
+    private final UserRepository userRepository;
+
+    public ShipmentService(
+            ShipmentRepository shipmentRepository,
+            ParcelRepository parcelRepository,
+            UserRepository userRepository
+    ) {
+        this.shipmentRepository = shipmentRepository;
+        this.parcelRepository = parcelRepository;
+        this.userRepository = userRepository;
+    }
+
+    @Transactional
+    public ShipmentResponseDTO createDraft(CreateDraftRequestDTO request) {
+        if (!userRepository.existsById(request.clientId())) {
+            throw new ResourceNotFoundException("Client not found: " + request.clientId());
+        }
+
+        String trackingCode = "TRK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        Shipment shipment = shipmentRepository.save(
+                new Shipment(trackingCode, request.clientId(), request.destinationZone(), request.priority())
+        );
+
+        List<Parcel> savedParcels = new ArrayList<>();
+        if (request.parcels() != null) {
+            for (ParcelRequestDTO parcelReq : request.parcels()) {
+                Parcel parcel = new Parcel(
+                        shipment,
+                        parcelReq.weightKg(),
+                        parcelReq.dimensions(),
+                        parcelReq.description()
+                );
+                savedParcels.add(parcelRepository.save(parcel));
+            }
+        }
+
+        return toResponse(shipment, savedParcels);
+    }
+
+    @Transactional
+    public ShipmentResponseDTO addParcel(Long shipmentId, ParcelRequestDTO request) {
+        Shipment shipment = findShipmentOrThrow(shipmentId);
+        requireDraft(shipment);
+
+        parcelRepository.save(new Parcel(
+                shipment,
+                request.weightKg(),
+                request.dimensions(),
+                request.description()
+        ));
+
+        return toResponse(shipment, parcelRepository.findByShipmentId(shipmentId));
+    }
+
+    @Transactional
+    public ShipmentResponseDTO removeParcel(Long shipmentId, Long parcelId) {
+        Shipment shipment = findShipmentOrThrow(shipmentId);
+        requireDraft(shipment);
+
+        Parcel parcel = parcelRepository.findById(parcelId)
+                .filter(p -> p.getShipment().getId().equals(shipmentId))
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Parcel " + parcelId + " not found in shipment " + shipmentId
+                ));
+
+        parcelRepository.delete(parcel);
+        return toResponse(shipment, parcelRepository.findByShipmentId(shipmentId));
+    }
+
+    @Transactional
+    public ShipmentResponseDTO confirmShipment(Long shipmentId) {
+        Shipment shipment = findShipmentOrThrow(shipmentId);
+        requireDraft(shipment);
+
+        List<Parcel> parcels = parcelRepository.findByShipmentId(shipmentId);
+        if (parcels.isEmpty()) {
+            throw new InvalidOperationException("Cannot confirm a shipment with no parcels");
+        }
+
+        shipment.setStatus(ShipmentStatus.CONFIRMED);
+        Shipment saved = shipmentRepository.save(shipment);
+        return toResponse(saved, parcels);
+    }
+
+    @Transactional(readOnly = true)
+    public ShipmentResponseDTO getShipment(Long shipmentId) {
+        Shipment shipment = findShipmentOrThrow(shipmentId);
+        List<Parcel> parcels = parcelRepository.findByShipmentId(shipmentId);
+        return toResponse(shipment, parcels);
+    }
+
+    private Shipment findShipmentOrThrow(Long shipmentId) {
+        return shipmentRepository.findById(shipmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Shipment not found: " + shipmentId));
+    }
+
+    private void requireDraft(Shipment shipment) {
+        if (shipment.getStatus() != ShipmentStatus.DRAFT) {
+            throw new InvalidOperationException(
+                    "Operation allowed only in DRAFT status (current: " + shipment.getStatus() + ")"
+            );
+        }
+    }
+
+    private ShipmentResponseDTO toResponse(Shipment shipment, List<Parcel> parcels) {
+        List<ParcelResponseDTO> parcelDtos = parcels.stream()
+                .map(p -> new ParcelResponseDTO(p.getId(), p.getWeightKg(), p.getDimensions(), p.getDescription()))
+                .toList();
+
+        return new ShipmentResponseDTO(
+                shipment.getId(),
+                shipment.getTrackingCode(),
+                shipment.getClientId(),
+                shipment.getCourierId(),
+                shipment.getDestinationZone(),
+                shipment.getPriority(),
+                shipment.getStatus(),
+                shipment.getRetryCount(),
+                shipment.getCreatedAt(),
+                shipment.getDeliveredAt(),
+                parcelDtos
+        );
+    }
+}
