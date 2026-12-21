@@ -1,8 +1,10 @@
 package com.smartlogistics;
 
+import com.smartlogistics.dto.AssignCourierRequestDTO;
 import com.smartlogistics.dto.CreateDraftRequestDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
+import com.smartlogistics.dto.UpdateStatusRequestDTO;
 import com.smartlogistics.model.Priority;
 import com.smartlogistics.model.ShipmentStatus;
 import com.smartlogistics.model.User;
@@ -130,6 +132,94 @@ class LogisticsSessionStateTest {
             assertNotNull(fetched);
             assertEquals(ShipmentStatus.CONFIRMED, fetched.status());
             assertEquals(1, fetched.parcels().size());
+        } finally {
+            if (createdShipmentId != null) {
+                parcelRepository.deleteAll(parcelRepository.findByShipmentId(createdShipmentId));
+                shipmentRepository.deleteById(createdShipmentId);
+            }
+        }
+    }
+
+    @Test
+    void assignCourierAndUpdateDeliveryStatusLifecycle() {
+        RestClient client = RestClient.create("http://localhost:" + port);
+        User demoClient = userRepository.findByUsername("client1").orElseThrow();
+        User demoCourier = userRepository.findByUsername("courier1").orElseThrow();
+        Long createdShipmentId = null;
+
+        try {
+            // 1. Create DRAFT with 1 parcel and confirm
+            CreateDraftRequestDTO draftReq = new CreateDraftRequestDTO(
+                    demoClient.getId(),
+                    Zone.CENTRO,
+                    Priority.STANDARD,
+                    List.of(new ParcelRequestDTO(1.2, "20x15x10", "Documents"))
+            );
+            ShipmentResponseDTO draft = client.post()
+                    .uri("/api/logistics/shipments/draft")
+                    .body(draftReq)
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(draft);
+            createdShipmentId = draft.id();
+
+            client.post()
+                    .uri("/api/logistics/shipments/{id}/confirm", createdShipmentId)
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+
+            // 2. Assigning a non-courier user must fail with 400
+            Long shipmentId = createdShipmentId;
+            assertThrows(
+                    HttpClientErrorException.BadRequest.class,
+                    () -> client.put()
+                            .uri("/api/logistics/shipments/{id}/assign", shipmentId)
+                            .body(new AssignCourierRequestDTO(demoClient.getId()))
+                            .retrieve()
+                            .toBodilessEntity()
+            );
+
+            // 3. Assign courier1
+            ShipmentResponseDTO assigned = client.put()
+                    .uri("/api/logistics/shipments/{id}/assign", createdShipmentId)
+                    .body(new AssignCourierRequestDTO(demoCourier.getId()))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(assigned);
+            assertEquals(demoCourier.getId(), assigned.courierId());
+
+            // 4. IN_TRANSIT -> FAILED (retryCount = 1) -> IN_TRANSIT -> DELIVERED
+            ShipmentResponseDTO inTransit = client.put()
+                    .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
+                    .body(new UpdateStatusRequestDTO(ShipmentStatus.IN_TRANSIT))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(inTransit);
+            assertEquals(ShipmentStatus.IN_TRANSIT, inTransit.status());
+
+            ShipmentResponseDTO failed = client.put()
+                    .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
+                    .body(new UpdateStatusRequestDTO(ShipmentStatus.FAILED))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(failed);
+            assertEquals(ShipmentStatus.FAILED, failed.status());
+            assertEquals(1, failed.retryCount());
+
+            client.put()
+                    .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
+                    .body(new UpdateStatusRequestDTO(ShipmentStatus.IN_TRANSIT))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+
+            ShipmentResponseDTO delivered = client.put()
+                    .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
+                    .body(new UpdateStatusRequestDTO(ShipmentStatus.DELIVERED))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(delivered);
+            assertEquals(ShipmentStatus.DELIVERED, delivered.status());
+            assertNotNull(delivered.deliveredAt());
         } finally {
             if (createdShipmentId != null) {
                 parcelRepository.deleteAll(parcelRepository.findByShipmentId(createdShipmentId));

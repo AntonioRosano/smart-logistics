@@ -7,14 +7,17 @@ import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.exception.InvalidOperationException;
 import com.smartlogistics.exception.ResourceNotFoundException;
 import com.smartlogistics.model.Parcel;
+import com.smartlogistics.model.Role;
 import com.smartlogistics.model.Shipment;
 import com.smartlogistics.model.ShipmentStatus;
+import com.smartlogistics.model.User;
 import com.smartlogistics.repository.ParcelRepository;
 import com.smartlogistics.repository.ShipmentRepository;
 import com.smartlogistics.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -113,6 +116,59 @@ public class ShipmentService {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         List<Parcel> parcels = parcelRepository.findByShipmentId(shipmentId);
         return toResponse(shipment, parcels);
+    }
+
+    @Transactional
+    public ShipmentResponseDTO assignCourier(Long shipmentId, Long courierId) {
+        Shipment shipment = findShipmentOrThrow(shipmentId);
+        if (shipment.getStatus() != ShipmentStatus.CONFIRMED) {
+            throw new InvalidOperationException(
+                    "Can assign courier only to CONFIRMED shipment (current: " + shipment.getStatus() + ")"
+            );
+        }
+
+        User courier = userRepository.findById(courierId)
+                .orElseThrow(() -> new ResourceNotFoundException("Courier not found: " + courierId));
+        if (courier.getRole() != Role.COURIER) {
+            throw new InvalidOperationException("User " + courierId + " is not a COURIER");
+        }
+
+        shipment.setCourierId(courierId);
+        Shipment saved = shipmentRepository.save(shipment);
+        return toResponse(saved, parcelRepository.findByShipmentId(shipmentId));
+    }
+
+    @Transactional
+    public ShipmentResponseDTO updateStatus(Long shipmentId, ShipmentStatus targetStatus) {
+        Shipment shipment = findShipmentOrThrow(shipmentId);
+        applyStatusTransition(shipment, targetStatus);
+        Shipment saved = shipmentRepository.save(shipment);
+        return toResponse(saved, parcelRepository.findByShipmentId(shipmentId));
+    }
+
+    public static void applyStatusTransition(Shipment shipment, ShipmentStatus targetStatus) {
+        ShipmentStatus current = shipment.getStatus();
+        if ((current == ShipmentStatus.CONFIRMED || current == ShipmentStatus.FAILED)
+                && targetStatus == ShipmentStatus.IN_TRANSIT) {
+            if (shipment.getCourierId() == null) {
+                throw new InvalidOperationException("Cannot move shipment to IN_TRANSIT without an assigned courier");
+            }
+            shipment.setStatus(ShipmentStatus.IN_TRANSIT);
+            return;
+        }
+        if (current == ShipmentStatus.IN_TRANSIT && targetStatus == ShipmentStatus.DELIVERED) {
+            shipment.setStatus(ShipmentStatus.DELIVERED);
+            shipment.setDeliveredAt(LocalDateTime.now());
+            return;
+        }
+        if (current == ShipmentStatus.IN_TRANSIT && targetStatus == ShipmentStatus.FAILED) {
+            shipment.setStatus(ShipmentStatus.FAILED);
+            shipment.setRetryCount(shipment.getRetryCount() + 1);
+            return;
+        }
+        throw new InvalidOperationException(
+                "Invalid status transition from " + current + " to " + targetStatus
+        );
     }
 
     private Shipment findShipmentOrThrow(Long shipmentId) {
