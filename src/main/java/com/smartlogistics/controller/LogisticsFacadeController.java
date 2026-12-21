@@ -1,6 +1,8 @@
 package com.smartlogistics.controller;
 
 import com.smartlogistics.dto.AssignCourierRequestDTO;
+import com.smartlogistics.dto.BatchTrackingRequestDTO;
+import com.smartlogistics.dto.BatchTrackingResponseDTO;
 import com.smartlogistics.dto.CreateDraftRequestDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
@@ -75,5 +77,10 @@ public class LogisticsFacadeController {
             @Valid @RequestBody UpdateStatusRequestDTO request
     ) {
         return shipmentService.updateStatus(id, request.status());
+    }
+
+    @PostMapping("/batch-status")
+    public BatchTrackingResponseDTO getBatchStatus(@RequestBody BatchTrackingRequestDTO request) {
+        return shipmentService.getBatchStatus(request);
     }
 }

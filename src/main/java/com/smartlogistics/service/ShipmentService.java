@@ -1,5 +1,8 @@
 package com.smartlogistics.service;
 
+import com.smartlogistics.dto.BatchShipmentStatusDTO;
+import com.smartlogistics.dto.BatchTrackingRequestDTO;
+import com.smartlogistics.dto.BatchTrackingResponseDTO;
 import com.smartlogistics.dto.CreateDraftRequestDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ParcelResponseDTO;
@@ -7,6 +10,7 @@ import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.exception.InvalidOperationException;
 import com.smartlogistics.exception.ResourceNotFoundException;
 import com.smartlogistics.model.Parcel;
+import com.smartlogistics.model.Priority;
 import com.smartlogistics.model.Role;
 import com.smartlogistics.model.Shipment;
 import com.smartlogistics.model.ShipmentStatus;
@@ -20,7 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class ShipmentService {
@@ -169,6 +175,53 @@ public class ShipmentService {
         throw new InvalidOperationException(
                 "Invalid status transition from " + current + " to " + targetStatus
         );
+    }
+
+    @Transactional(readOnly = true)
+    public BatchTrackingResponseDTO getBatchStatus(BatchTrackingRequestDTO request) {
+        boolean hasCodes = request.trackingCodes() != null && !request.trackingCodes().isEmpty();
+        boolean hasCourier = request.courierId() != null;
+
+        if (!hasCodes && !hasCourier) {
+            throw new InvalidOperationException("Provide either trackingCodes or courierId");
+        }
+
+        List<Shipment> found;
+        List<String> notFound;
+        if (hasCodes) {
+            found = shipmentRepository.findByTrackingCodeIn(request.trackingCodes());
+            Set<String> foundCodes = found.stream()
+                    .map(Shipment::getTrackingCode)
+                    .collect(Collectors.toSet());
+            notFound = request.trackingCodes().stream()
+                    .distinct()
+                    .filter(code -> !foundCodes.contains(code))
+                    .toList();
+        } else {
+            found = shipmentRepository.findByCourierId(request.courierId());
+            notFound = List.of();
+        }
+
+        List<BatchShipmentStatusDTO> items = found.stream()
+                .map(s -> new BatchShipmentStatusDTO(
+                        s.getTrackingCode(),
+                        s.getStatus(),
+                        s.getDestinationZone(),
+                        s.getPriority(),
+                        s.getCourierId(),
+                        s.getRetryCount(),
+                        estimateDeliveryHours(s)
+                ))
+                .toList();
+
+        return new BatchTrackingResponseDTO(items, notFound);
+    }
+
+    public static int estimateDeliveryHours(Shipment shipment) {
+        if (shipment.getStatus() == ShipmentStatus.DELIVERED) {
+            return 0;
+        }
+        return shipment.getPriority() == Priority.EXPRESS ? 24 : 72;
     }
 
     private Shipment findShipmentOrThrow(Long shipmentId) {

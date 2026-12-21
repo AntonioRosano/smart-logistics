@@ -62,4 +62,16 @@ class ShipmentRulesUnitTest {
                 () -> ShipmentService.applyStatusTransition(draft, ShipmentStatus.IN_TRANSIT)
         );
     }
+
+    @Test
+    void estimatesDeliveryHoursByStatusAndPriority() {
+        Shipment express = new Shipment("TRK-EST-1", 1L, Zone.NORD, Priority.EXPRESS);
+        Shipment standard = new Shipment("TRK-EST-2", 1L, Zone.SUD, Priority.STANDARD);
+        Shipment delivered = new Shipment("TRK-EST-3", 1L, Zone.CENTRO, Priority.EXPRESS);
+        delivered.setStatus(ShipmentStatus.DELIVERED);
+
+        assertEquals(24, ShipmentService.estimateDeliveryHours(express));
+        assertEquals(72, ShipmentService.estimateDeliveryHours(standard));
+        assertEquals(0, ShipmentService.estimateDeliveryHours(delivered));
+    }
 }
