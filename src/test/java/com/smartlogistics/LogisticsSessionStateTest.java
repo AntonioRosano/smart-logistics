@@ -220,6 +220,25 @@ class LogisticsSessionStateTest {
             assertNotNull(delivered);
             assertEquals(ShipmentStatus.DELIVERED, delivered.status());
             assertNotNull(delivered.deliveredAt());
+
+            // 5. Illegal status transition from DELIVERED returns 400
+            assertThrows(
+                    HttpClientErrorException.BadRequest.class,
+                    () -> client.put()
+                            .uri("/api/logistics/shipments/{id}/status", shipmentId)
+                            .body(new UpdateStatusRequestDTO(ShipmentStatus.IN_TRANSIT))
+                            .retrieve()
+                            .toBodilessEntity()
+            );
+
+            // 6. Missing shipment returns 404
+            assertThrows(
+                    HttpClientErrorException.NotFound.class,
+                    () -> client.get()
+                            .uri("/api/logistics/shipments/{id}", 999999L)
+                            .retrieve()
+                            .toBodilessEntity()
+            );
         } finally {
             if (createdShipmentId != null) {
                 parcelRepository.deleteAll(parcelRepository.findByShipmentId(createdShipmentId));

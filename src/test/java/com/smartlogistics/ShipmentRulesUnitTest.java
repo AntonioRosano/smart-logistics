@@ -74,4 +74,26 @@ class ShipmentRulesUnitTest {
         assertEquals(72, ShipmentService.estimateDeliveryHours(standard));
         assertEquals(0, ShipmentService.estimateDeliveryHours(delivered));
     }
+
+    @Test
+    void validatesDraftAndConfirmableRules() {
+        Shipment draft = new Shipment("TRK-VAL-1", 1L, Zone.NORD, Priority.STANDARD);
+
+        assertThrows(
+                InvalidOperationException.class,
+                () -> ShipmentService.validateConfirmable(draft, 0)
+        );
+
+        ShipmentService.validateConfirmable(draft, 1);
+
+        draft.setStatus(ShipmentStatus.CONFIRMED);
+        assertThrows(
+                InvalidOperationException.class,
+                () -> ShipmentService.requireDraft(draft)
+        );
+        assertThrows(
+                InvalidOperationException.class,
+                () -> ShipmentService.validateConfirmable(draft, 1)
+        );
+    }
 }

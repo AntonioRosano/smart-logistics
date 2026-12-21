@@ -105,12 +105,8 @@ public class ShipmentService {
     @Transactional
     public ShipmentResponseDTO confirmShipment(Long shipmentId) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
-        requireDraft(shipment);
-
         List<Parcel> parcels = parcelRepository.findByShipmentId(shipmentId);
-        if (parcels.isEmpty()) {
-            throw new InvalidOperationException("Cannot confirm a shipment with no parcels");
-        }
+        validateConfirmable(shipment, parcels.size());
 
         shipment.setStatus(ShipmentStatus.CONFIRMED);
         Shipment saved = shipmentRepository.save(shipment);
@@ -229,11 +225,18 @@ public class ShipmentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Shipment not found: " + shipmentId));
     }
 
-    private void requireDraft(Shipment shipment) {
+    public static void requireDraft(Shipment shipment) {
         if (shipment.getStatus() != ShipmentStatus.DRAFT) {
             throw new InvalidOperationException(
                     "Operation allowed only in DRAFT status (current: " + shipment.getStatus() + ")"
             );
+        }
+    }
+
+    public static void validateConfirmable(Shipment shipment, int parcelCount) {
+        requireDraft(shipment);
+        if (parcelCount <= 0) {
+            throw new InvalidOperationException("Cannot confirm a shipment with no parcels");
         }
     }
 
