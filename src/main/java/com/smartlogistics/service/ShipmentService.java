@@ -1,12 +1,5 @@
 package com.smartlogistics.service;
 
-import com.smartlogistics.dto.BatchShipmentStatusDTO;
-import com.smartlogistics.dto.BatchTrackingRequestDTO;
-import com.smartlogistics.dto.BatchTrackingResponseDTO;
-import com.smartlogistics.dto.CreateDraftRequestDTO;
-import com.smartlogistics.dto.ParcelRequestDTO;
-import com.smartlogistics.dto.ParcelResponseDTO;
-import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.exception.InvalidOperationException;
 import com.smartlogistics.exception.ResourceNotFoundException;
 import com.smartlogistics.model.Parcel;
@@ -15,6 +8,7 @@ import com.smartlogistics.model.Role;
 import com.smartlogistics.model.Shipment;
 import com.smartlogistics.model.ShipmentStatus;
 import com.smartlogistics.model.User;
+import com.smartlogistics.model.Zone;
 import com.smartlogistics.repository.ParcelRepository;
 import com.smartlogistics.repository.ShipmentRepository;
 import com.smartlogistics.repository.UserRepository;
@@ -31,6 +25,15 @@ import java.util.stream.Collectors;
 @Service
 public class ShipmentService {
 
+    public record ParcelData(Double weightKg, String dimensions, String description) {
+    }
+
+    public record ShipmentDetails(Shipment shipment, List<Parcel> parcels) {
+    }
+
+    public record BatchLookupResult(List<Shipment> shipments, List<String> notFoundTrackingCodes) {
+    }
+
     private final ShipmentRepository shipmentRepository;
     private final ParcelRepository parcelRepository;
     private final UserRepository userRepository;
@@ -46,49 +49,54 @@ public class ShipmentService {
     }
 
     @Transactional
-    public ShipmentResponseDTO createDraft(CreateDraftRequestDTO request) {
-        if (!userRepository.existsById(request.clientId())) {
-            throw new ResourceNotFoundException("Client not found: " + request.clientId());
+    public ShipmentDetails createDraft(
+            Long clientId,
+            Zone destinationZone,
+            Priority priority,
+            List<ParcelData> parcels
+    ) {
+        if (!userRepository.existsById(clientId)) {
+            throw new ResourceNotFoundException("Client not found: " + clientId);
         }
 
         String trackingCode = "TRK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         Shipment shipment = shipmentRepository.save(
-                new Shipment(trackingCode, request.clientId(), request.destinationZone(), request.priority())
+                new Shipment(trackingCode, clientId, destinationZone, priority)
         );
 
         List<Parcel> savedParcels = new ArrayList<>();
-        if (request.parcels() != null) {
-            for (ParcelRequestDTO parcelReq : request.parcels()) {
+        if (parcels != null) {
+            for (ParcelData parcelData : parcels) {
                 Parcel parcel = new Parcel(
                         shipment,
-                        parcelReq.weightKg(),
-                        parcelReq.dimensions(),
-                        parcelReq.description()
+                        parcelData.weightKg(),
+                        parcelData.dimensions(),
+                        parcelData.description()
                 );
                 savedParcels.add(parcelRepository.save(parcel));
             }
         }
 
-        return toResponse(shipment, savedParcels);
+        return new ShipmentDetails(shipment, savedParcels);
     }
 
     @Transactional
-    public ShipmentResponseDTO addParcel(Long shipmentId, ParcelRequestDTO request) {
+    public ShipmentDetails addParcel(
+            Long shipmentId,
+            Double weightKg,
+            String dimensions,
+            String description
+    ) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         requireDraft(shipment);
 
-        parcelRepository.save(new Parcel(
-                shipment,
-                request.weightKg(),
-                request.dimensions(),
-                request.description()
-        ));
+        parcelRepository.save(new Parcel(shipment, weightKg, dimensions, description));
 
-        return toResponse(shipment, parcelRepository.findByShipmentId(shipmentId));
+        return new ShipmentDetails(shipment, parcelRepository.findByShipmentId(shipmentId));
     }
 
     @Transactional
-    public ShipmentResponseDTO removeParcel(Long shipmentId, Long parcelId) {
+    public ShipmentDetails removeParcel(Long shipmentId, Long parcelId) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         requireDraft(shipment);
 
@@ -99,29 +107,29 @@ public class ShipmentService {
                 ));
 
         parcelRepository.delete(parcel);
-        return toResponse(shipment, parcelRepository.findByShipmentId(shipmentId));
+        return new ShipmentDetails(shipment, parcelRepository.findByShipmentId(shipmentId));
     }
 
     @Transactional
-    public ShipmentResponseDTO confirmShipment(Long shipmentId) {
+    public ShipmentDetails confirmShipment(Long shipmentId) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         List<Parcel> parcels = parcelRepository.findByShipmentId(shipmentId);
         validateConfirmable(shipment, parcels.size());
 
         shipment.setStatus(ShipmentStatus.CONFIRMED);
         Shipment saved = shipmentRepository.save(shipment);
-        return toResponse(saved, parcels);
+        return new ShipmentDetails(saved, parcels);
     }
 
     @Transactional(readOnly = true)
-    public ShipmentResponseDTO getShipment(Long shipmentId) {
+    public ShipmentDetails getShipment(Long shipmentId) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         List<Parcel> parcels = parcelRepository.findByShipmentId(shipmentId);
-        return toResponse(shipment, parcels);
+        return new ShipmentDetails(shipment, parcels);
     }
 
     @Transactional
-    public ShipmentResponseDTO assignCourier(Long shipmentId, Long courierId) {
+    public ShipmentDetails assignCourier(Long shipmentId, Long courierId) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         if (shipment.getStatus() != ShipmentStatus.CONFIRMED) {
             throw new InvalidOperationException(
@@ -137,15 +145,15 @@ public class ShipmentService {
 
         shipment.setCourierId(courierId);
         Shipment saved = shipmentRepository.save(shipment);
-        return toResponse(saved, parcelRepository.findByShipmentId(shipmentId));
+        return new ShipmentDetails(saved, parcelRepository.findByShipmentId(shipmentId));
     }
 
     @Transactional
-    public ShipmentResponseDTO updateStatus(Long shipmentId, ShipmentStatus targetStatus) {
+    public ShipmentDetails updateStatus(Long shipmentId, ShipmentStatus targetStatus) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         applyStatusTransition(shipment, targetStatus);
         Shipment saved = shipmentRepository.save(shipment);
-        return toResponse(saved, parcelRepository.findByShipmentId(shipmentId));
+        return new ShipmentDetails(saved, parcelRepository.findByShipmentId(shipmentId));
     }
 
     public static void applyStatusTransition(Shipment shipment, ShipmentStatus targetStatus) {
@@ -174,9 +182,9 @@ public class ShipmentService {
     }
 
     @Transactional(readOnly = true)
-    public BatchTrackingResponseDTO getBatchStatus(BatchTrackingRequestDTO request) {
-        boolean hasCodes = request.trackingCodes() != null && !request.trackingCodes().isEmpty();
-        boolean hasCourier = request.courierId() != null;
+    public BatchLookupResult getBatchStatus(List<String> trackingCodes, Long courierId) {
+        boolean hasCodes = trackingCodes != null && !trackingCodes.isEmpty();
+        boolean hasCourier = courierId != null;
 
         if (!hasCodes && !hasCourier) {
             throw new InvalidOperationException("Provide either trackingCodes or courierId");
@@ -185,32 +193,20 @@ public class ShipmentService {
         List<Shipment> found;
         List<String> notFound;
         if (hasCodes) {
-            found = shipmentRepository.findByTrackingCodeIn(request.trackingCodes());
+            found = shipmentRepository.findByTrackingCodeIn(trackingCodes);
             Set<String> foundCodes = found.stream()
                     .map(Shipment::getTrackingCode)
                     .collect(Collectors.toSet());
-            notFound = request.trackingCodes().stream()
+            notFound = trackingCodes.stream()
                     .distinct()
                     .filter(code -> !foundCodes.contains(code))
                     .toList();
         } else {
-            found = shipmentRepository.findByCourierId(request.courierId());
+            found = shipmentRepository.findByCourierId(courierId);
             notFound = List.of();
         }
 
-        List<BatchShipmentStatusDTO> items = found.stream()
-                .map(s -> new BatchShipmentStatusDTO(
-                        s.getTrackingCode(),
-                        s.getStatus(),
-                        s.getDestinationZone(),
-                        s.getPriority(),
-                        s.getCourierId(),
-                        s.getRetryCount(),
-                        estimateDeliveryHours(s)
-                ))
-                .toList();
-
-        return new BatchTrackingResponseDTO(items, notFound);
+        return new BatchLookupResult(found, notFound);
     }
 
     public static int estimateDeliveryHours(Shipment shipment) {
@@ -238,25 +234,5 @@ public class ShipmentService {
         if (parcelCount <= 0) {
             throw new InvalidOperationException("Cannot confirm a shipment with no parcels");
         }
-    }
-
-    private ShipmentResponseDTO toResponse(Shipment shipment, List<Parcel> parcels) {
-        List<ParcelResponseDTO> parcelDtos = parcels.stream()
-                .map(p -> new ParcelResponseDTO(p.getId(), p.getWeightKg(), p.getDimensions(), p.getDescription()))
-                .toList();
-
-        return new ShipmentResponseDTO(
-                shipment.getId(),
-                shipment.getTrackingCode(),
-                shipment.getClientId(),
-                shipment.getCourierId(),
-                shipment.getDestinationZone(),
-                shipment.getPriority(),
-                shipment.getStatus(),
-                shipment.getRetryCount(),
-                shipment.getCreatedAt(),
-                shipment.getDeliveredAt(),
-                parcelDtos
-        );
     }
 }

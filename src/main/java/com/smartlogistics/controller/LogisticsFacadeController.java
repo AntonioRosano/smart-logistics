@@ -20,20 +20,35 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Remote Facade exposing coarse-grained REST operations over ShipmentService.
+ * Extracts inputs from request DTOs and delegates response DTO assembly to ShipmentAssembler.
+ */
 @RestController
 @RequestMapping("/api/logistics/shipments")
 public class LogisticsFacadeController {
 
     private final ShipmentService shipmentService;
+    private final ShipmentAssembler shipmentAssembler;
 
-    public LogisticsFacadeController(ShipmentService shipmentService) {
+    public LogisticsFacadeController(
+            ShipmentService shipmentService,
+            ShipmentAssembler shipmentAssembler
+    ) {
         this.shipmentService = shipmentService;
+        this.shipmentAssembler = shipmentAssembler;
     }
 
     @PostMapping("/draft")
     @ResponseStatus(HttpStatus.CREATED)
     public ShipmentResponseDTO createDraft(@Valid @RequestBody CreateDraftRequestDTO request) {
-        return shipmentService.createDraft(request);
+        ShipmentService.ShipmentDetails details = shipmentService.createDraft(
+                request.clientId(),
+                request.destinationZone(),
+                request.priority(),
+                shipmentAssembler.toParcelDataList(request.parcels())
+        );
+        return shipmentAssembler.toShipmentResponseDTO(details);
     }
 
     @PostMapping("/{id}/parcels")
@@ -42,7 +57,13 @@ public class LogisticsFacadeController {
             @PathVariable Long id,
             @Valid @RequestBody ParcelRequestDTO request
     ) {
-        return shipmentService.addParcel(id, request);
+        ShipmentService.ShipmentDetails details = shipmentService.addParcel(
+                id,
+                request.weightKg(),
+                request.dimensions(),
+                request.description()
+        );
+        return shipmentAssembler.toShipmentResponseDTO(details);
     }
 
     @DeleteMapping("/{id}/parcels/{parcelId}")
@@ -50,17 +71,23 @@ public class LogisticsFacadeController {
             @PathVariable Long id,
             @PathVariable Long parcelId
     ) {
-        return shipmentService.removeParcel(id, parcelId);
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.removeParcel(id, parcelId)
+        );
     }
 
     @PostMapping("/{id}/confirm")
     public ShipmentResponseDTO confirmShipment(@PathVariable Long id) {
-        return shipmentService.confirmShipment(id);
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.confirmShipment(id)
+        );
     }
 
     @GetMapping("/{id}")
     public ShipmentResponseDTO getShipment(@PathVariable Long id) {
-        return shipmentService.getShipment(id);
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.getShipment(id)
+        );
     }
 
     @PutMapping("/{id}/assign")
@@ -68,7 +95,9 @@ public class LogisticsFacadeController {
             @PathVariable Long id,
             @Valid @RequestBody AssignCourierRequestDTO request
     ) {
-        return shipmentService.assignCourier(id, request.courierId());
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.assignCourier(id, request.courierId())
+        );
     }
 
     @PutMapping("/{id}/status")
@@ -76,11 +105,17 @@ public class LogisticsFacadeController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateStatusRequestDTO request
     ) {
-        return shipmentService.updateStatus(id, request.status());
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.updateStatus(id, request.status())
+        );
     }
 
     @PostMapping("/batch-status")
     public BatchTrackingResponseDTO getBatchStatus(@RequestBody BatchTrackingRequestDTO request) {
-        return shipmentService.getBatchStatus(request);
+        ShipmentService.BatchLookupResult result = shipmentService.getBatchStatus(
+                request.trackingCodes(),
+                request.courierId()
+        );
+        return shipmentAssembler.toBatchTrackingResponseDTO(result);
     }
 }
