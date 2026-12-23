@@ -15,5 +15,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
 
     List<Shipment> findByCourierId(Long courierId);
 
+    List<Shipment> findAllByOrderByIdDesc();
+
     List<Shipment> findByStatusAndLastUpdatedAtBefore(ShipmentStatus status, LocalDateTime cutoff);
 }

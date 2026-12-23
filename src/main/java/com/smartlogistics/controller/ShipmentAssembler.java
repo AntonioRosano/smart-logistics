@@ -7,8 +7,10 @@ import com.smartlogistics.dto.BatchTrackingResponseDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ParcelResponseDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
+import com.smartlogistics.dto.UserSummaryDTO;
 import com.smartlogistics.model.Parcel;
 import com.smartlogistics.model.Shipment;
+import com.smartlogistics.model.User;
 import com.smartlogistics.service.ShipmentBatchProcessor;
 import com.smartlogistics.service.ShipmentService;
 import org.springframework.stereotype.Component;
@@ -97,6 +99,14 @@ public class ShipmentAssembler {
                 result.found(),
                 shipmentDtos,
                 result.error()
+        );
+    }
+
+    public UserSummaryDTO toUserSummaryDTO(User user) {
+        return new UserSummaryDTO(
+                user.getId(),
+                user.getUsername(),
+                user.getRole()
         );
     }
 

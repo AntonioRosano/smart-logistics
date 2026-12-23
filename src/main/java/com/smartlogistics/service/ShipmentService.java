@@ -18,7 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class ShipmentService {
@@ -149,6 +151,28 @@ public class ShipmentService {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         List<Parcel> parcels = parcelRepository.findByShipmentId(shipmentId);
         return new ShipmentDetails(shipment, parcels);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ShipmentDetails> listShipments() {
+        List<Shipment> shipments = shipmentRepository.findAllByOrderByIdDesc();
+        if (shipments.isEmpty()) {
+            return List.of();
+        }
+        List<Long> shipmentIds = shipments.stream()
+                .map(Shipment::getId)
+                .toList();
+        Map<Long, List<Parcel>> parcelsByShipment = parcelRepository.findByShipmentIdIn(shipmentIds)
+                .stream()
+                .collect(Collectors.groupingBy(p -> p.getShipment().getId()));
+        return shipments.stream()
+                .map(s -> new ShipmentDetails(s, parcelsByShipment.getOrDefault(s.getId(), List.of())))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<User> listUsers() {
+        return userRepository.findAllByOrderByIdAsc();
     }
 
     @Transactional

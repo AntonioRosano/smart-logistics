@@ -7,4 +7,6 @@ import java.util.List;
 
 public interface ParcelRepository extends JpaRepository<Parcel, Long> {
     List<Parcel> findByShipmentId(Long shipmentId);
+
+    List<Parcel> findByShipmentIdIn(List<Long> shipmentIds);
 }

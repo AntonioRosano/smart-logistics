@@ -7,6 +7,7 @@ import com.smartlogistics.dto.CreateDraftRequestDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.dto.UpdateStatusRequestDTO;
+import com.smartlogistics.dto.UserSummaryDTO;
 import com.smartlogistics.service.ShipmentBatchProcessor;
 import com.smartlogistics.service.ShipmentService;
 import jakarta.validation.Valid;
@@ -28,7 +29,7 @@ import java.util.List;
  * Extracts inputs from request DTOs and delegates response DTO assembly to ShipmentAssembler.
  */
 @RestController
-@RequestMapping("/api/logistics/shipments")
+@RequestMapping("/api/logistics")
 public class LogisticsFacadeController {
 
     private final ShipmentService shipmentService;
@@ -45,7 +46,21 @@ public class LogisticsFacadeController {
         this.shipmentAssembler = shipmentAssembler;
     }
 
-    @PostMapping("/draft")
+    @GetMapping("/shipments")
+    public List<ShipmentResponseDTO> listShipments() {
+        return shipmentService.listShipments().stream()
+                .map(shipmentAssembler::toShipmentResponseDTO)
+                .toList();
+    }
+
+    @GetMapping("/users")
+    public List<UserSummaryDTO> listUsers() {
+        return shipmentService.listUsers().stream()
+                .map(shipmentAssembler::toUserSummaryDTO)
+                .toList();
+    }
+
+    @PostMapping("/shipments/draft")
     @ResponseStatus(HttpStatus.CREATED)
     public ShipmentResponseDTO createDraft(@Valid @RequestBody CreateDraftRequestDTO request) {
         ShipmentService.ShipmentDetails details = shipmentService.createDraft(
@@ -57,7 +72,7 @@ public class LogisticsFacadeController {
         return shipmentAssembler.toShipmentResponseDTO(details);
     }
 
-    @PostMapping("/{id}/parcels")
+    @PostMapping("/shipments/{id}/parcels")
     @ResponseStatus(HttpStatus.CREATED)
     public ShipmentResponseDTO addParcel(
             @PathVariable Long id,
@@ -72,7 +87,7 @@ public class LogisticsFacadeController {
         return shipmentAssembler.toShipmentResponseDTO(details);
     }
 
-    @DeleteMapping("/{id}/parcels/{parcelId}")
+    @DeleteMapping("/shipments/{id}/parcels/{parcelId}")
     public ShipmentResponseDTO removeParcel(
             @PathVariable Long id,
             @PathVariable Long parcelId
@@ -82,27 +97,27 @@ public class LogisticsFacadeController {
         );
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/shipments/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancelDraft(@PathVariable Long id) {
         shipmentService.cancelDraft(id);
     }
 
-    @PostMapping("/{id}/confirm")
+    @PostMapping("/shipments/{id}/confirm")
     public ShipmentResponseDTO confirmShipment(@PathVariable Long id) {
         return shipmentAssembler.toShipmentResponseDTO(
                 shipmentService.confirmShipment(id)
         );
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/shipments/{id}")
     public ShipmentResponseDTO getShipment(@PathVariable Long id) {
         return shipmentAssembler.toShipmentResponseDTO(
                 shipmentService.getShipment(id)
         );
     }
 
-    @PutMapping("/{id}/assign")
+    @PutMapping("/shipments/{id}/assign")
     public ShipmentResponseDTO assignCourier(
             @PathVariable Long id,
             @Valid @RequestBody AssignCourierRequestDTO request
@@ -112,7 +127,7 @@ public class LogisticsFacadeController {
         );
     }
 
-    @PutMapping("/{id}/status")
+    @PutMapping("/shipments/{id}/status")
     public ShipmentResponseDTO updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateStatusRequestDTO request
@@ -122,7 +137,7 @@ public class LogisticsFacadeController {
         );
     }
 
-    @PostMapping("/batch-status")
+    @PostMapping("/shipments/batch-status")
     public BatchTrackingResponseDTO getBatchStatus(@Valid @RequestBody BatchTrackingRequestDTO request) {
         List<ShipmentBatchProcessor.BatchItemResult> results = shipmentBatchProcessor.processBatch(
                 shipmentAssembler.toBatchItemCommands(request.requests())
