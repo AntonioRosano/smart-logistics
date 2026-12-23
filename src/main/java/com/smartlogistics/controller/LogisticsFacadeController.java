@@ -7,6 +7,7 @@ import com.smartlogistics.dto.CreateDraftRequestDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.dto.UpdateStatusRequestDTO;
+import com.smartlogistics.service.ShipmentBatchProcessor;
 import com.smartlogistics.service.ShipmentService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -20,8 +21,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
- * Remote Facade exposing coarse-grained REST operations over ShipmentService.
+ * Remote Facade exposing coarse-grained REST operations over ShipmentService and ShipmentBatchProcessor.
  * Extracts inputs from request DTOs and delegates response DTO assembly to ShipmentAssembler.
  */
 @RestController
@@ -29,13 +32,16 @@ import org.springframework.web.bind.annotation.RestController;
 public class LogisticsFacadeController {
 
     private final ShipmentService shipmentService;
+    private final ShipmentBatchProcessor shipmentBatchProcessor;
     private final ShipmentAssembler shipmentAssembler;
 
     public LogisticsFacadeController(
             ShipmentService shipmentService,
+            ShipmentBatchProcessor shipmentBatchProcessor,
             ShipmentAssembler shipmentAssembler
     ) {
         this.shipmentService = shipmentService;
+        this.shipmentBatchProcessor = shipmentBatchProcessor;
         this.shipmentAssembler = shipmentAssembler;
     }
 
@@ -117,11 +123,10 @@ public class LogisticsFacadeController {
     }
 
     @PostMapping("/batch-status")
-    public BatchTrackingResponseDTO getBatchStatus(@RequestBody BatchTrackingRequestDTO request) {
-        ShipmentService.BatchLookupResult result = shipmentService.getBatchStatus(
-                request.trackingCodes(),
-                request.courierId()
+    public BatchTrackingResponseDTO getBatchStatus(@Valid @RequestBody BatchTrackingRequestDTO request) {
+        List<ShipmentBatchProcessor.BatchItemResult> results = shipmentBatchProcessor.processBatch(
+                shipmentAssembler.toBatchItemCommands(request.requests())
         );
-        return shipmentAssembler.toBatchTrackingResponseDTO(result);
+        return shipmentAssembler.toBatchTrackingResponseDTO(results);
     }
 }

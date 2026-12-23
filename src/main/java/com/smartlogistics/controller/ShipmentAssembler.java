@@ -1,12 +1,15 @@
 package com.smartlogistics.controller;
 
 import com.smartlogistics.dto.BatchShipmentStatusDTO;
+import com.smartlogistics.dto.BatchTrackingItemRequestDTO;
+import com.smartlogistics.dto.BatchTrackingItemResponseDTO;
 import com.smartlogistics.dto.BatchTrackingResponseDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ParcelResponseDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.model.Parcel;
 import com.smartlogistics.model.Shipment;
+import com.smartlogistics.service.ShipmentBatchProcessor;
 import com.smartlogistics.service.ShipmentService;
 import org.springframework.stereotype.Component;
 
@@ -15,7 +18,7 @@ import java.util.List;
 /**
  * Assembler for the Remote Facade + DTO pattern.
  * Converts between transport DTOs and domain/service data structures so that
- * ShipmentService and the domain model remain completely decoupled from DTOs.
+ * ShipmentService, ShipmentBatchProcessor, and the domain model remain DTO-free.
  */
 @Component
 public class ShipmentAssembler {
@@ -26,6 +29,21 @@ public class ShipmentAssembler {
         }
         return parcelRequests.stream()
                 .map(p -> new ShipmentService.ParcelData(p.weightKg(), p.dimensions(), p.description()))
+                .toList();
+    }
+
+    public List<ShipmentBatchProcessor.BatchItemCommand> toBatchItemCommands(
+            List<BatchTrackingItemRequestDTO> requests
+    ) {
+        if (requests == null) {
+            return List.of();
+        }
+        return requests.stream()
+                .map(r -> new ShipmentBatchProcessor.BatchItemCommand(
+                        r.requestId(),
+                        r.trackingCode(),
+                        r.courierId()
+                ))
                 .toList();
     }
 
@@ -50,8 +68,19 @@ public class ShipmentAssembler {
         );
     }
 
-    public BatchTrackingResponseDTO toBatchTrackingResponseDTO(ShipmentService.BatchLookupResult result) {
-        List<BatchShipmentStatusDTO> items = result.shipments().stream()
+    public BatchTrackingResponseDTO toBatchTrackingResponseDTO(
+            List<ShipmentBatchProcessor.BatchItemResult> results
+    ) {
+        List<BatchTrackingItemResponseDTO> responses = results.stream()
+                .map(this::toBatchItemResponseDTO)
+                .toList();
+        return new BatchTrackingResponseDTO(responses);
+    }
+
+    private BatchTrackingItemResponseDTO toBatchItemResponseDTO(
+            ShipmentBatchProcessor.BatchItemResult result
+    ) {
+        List<BatchShipmentStatusDTO> shipmentDtos = result.shipments().stream()
                 .map(s -> new BatchShipmentStatusDTO(
                         s.getTrackingCode(),
                         s.getStatus(),
@@ -63,7 +92,12 @@ public class ShipmentAssembler {
                 ))
                 .toList();
 
-        return new BatchTrackingResponseDTO(items, result.notFoundTrackingCodes());
+        return new BatchTrackingItemResponseDTO(
+                result.requestId(),
+                result.found(),
+                shipmentDtos,
+                result.error()
+        );
     }
 
     private ParcelResponseDTO toParcelResponseDTO(Parcel parcel) {

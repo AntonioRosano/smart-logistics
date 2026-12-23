@@ -18,9 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 public class ShipmentService {
@@ -29,9 +27,6 @@ public class ShipmentService {
     }
 
     public record ShipmentDetails(Shipment shipment, List<Parcel> parcels) {
-    }
-
-    public record BatchLookupResult(List<Shipment> shipments, List<String> notFoundTrackingCodes) {
     }
 
     private final ShipmentRepository shipmentRepository;
@@ -209,34 +204,6 @@ public class ShipmentService {
         throw new InvalidOperationException(
                 "Invalid status transition from " + current + " to " + targetStatus
         );
-    }
-
-    @Transactional(readOnly = true)
-    public BatchLookupResult getBatchStatus(List<String> trackingCodes, Long courierId) {
-        boolean hasCodes = trackingCodes != null && !trackingCodes.isEmpty();
-        boolean hasCourier = courierId != null;
-
-        if (!hasCodes && !hasCourier) {
-            throw new InvalidOperationException("Provide either trackingCodes or courierId");
-        }
-
-        List<Shipment> found;
-        List<String> notFound;
-        if (hasCodes) {
-            found = shipmentRepository.findByTrackingCodeIn(trackingCodes);
-            Set<String> foundCodes = found.stream()
-                    .map(Shipment::getTrackingCode)
-                    .collect(Collectors.toSet());
-            notFound = trackingCodes.stream()
-                    .distinct()
-                    .filter(code -> !foundCodes.contains(code))
-                    .toList();
-        } else {
-            found = shipmentRepository.findByCourierId(courierId);
-            notFound = List.of();
-        }
-
-        return new BatchLookupResult(found, notFound);
     }
 
     public static int estimateDeliveryHours(Shipment shipment) {
