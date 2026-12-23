@@ -45,6 +45,8 @@ public class Shipment {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
+    private LocalDateTime lastUpdatedAt;
+
     private LocalDateTime deliveredAt;
 
     protected Shipment() {
@@ -58,6 +60,7 @@ public class Shipment {
         this.status = ShipmentStatus.DRAFT;
         this.retryCount = 0;
         this.createdAt = LocalDateTime.now();
+        this.lastUpdatedAt = this.createdAt;
     }
 
     public Long getId() {
@@ -122,6 +125,18 @@ public class Shipment {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public LocalDateTime getLastUpdatedAt() {
+        return lastUpdatedAt;
+    }
+
+    public void setLastUpdatedAt(LocalDateTime lastUpdatedAt) {
+        this.lastUpdatedAt = lastUpdatedAt;
+    }
+
+    public void touch() {
+        this.lastUpdatedAt = LocalDateTime.now();
     }
 
     public void setCreatedAt(LocalDateTime createdAt) {

@@ -76,6 +76,12 @@ public class LogisticsFacadeController {
         );
     }
 
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelDraft(@PathVariable Long id) {
+        shipmentService.cancelDraft(id);
+    }
+
     @PostMapping("/{id}/confirm")
     public ShipmentResponseDTO confirmShipment(@PathVariable Long id) {
         return shipmentAssembler.toShipmentResponseDTO(

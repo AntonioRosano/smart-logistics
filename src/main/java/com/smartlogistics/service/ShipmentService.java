@@ -91,8 +91,10 @@ public class ShipmentService {
         requireDraft(shipment);
 
         parcelRepository.save(new Parcel(shipment, weightKg, dimensions, description));
+        shipment.touch();
+        Shipment saved = shipmentRepository.save(shipment);
 
-        return new ShipmentDetails(shipment, parcelRepository.findByShipmentId(shipmentId));
+        return new ShipmentDetails(saved, parcelRepository.findByShipmentId(shipmentId));
     }
 
     @Transactional
@@ -107,7 +109,32 @@ public class ShipmentService {
                 ));
 
         parcelRepository.delete(parcel);
-        return new ShipmentDetails(shipment, parcelRepository.findByShipmentId(shipmentId));
+        shipment.touch();
+        Shipment saved = shipmentRepository.save(shipment);
+
+        return new ShipmentDetails(saved, parcelRepository.findByShipmentId(shipmentId));
+    }
+
+    @Transactional
+    public void cancelDraft(Long shipmentId) {
+        Shipment shipment = findShipmentOrThrow(shipmentId);
+        requireDraft(shipment);
+
+        parcelRepository.deleteAll(parcelRepository.findByShipmentId(shipmentId));
+        shipmentRepository.delete(shipment);
+    }
+
+    @Transactional
+    public int cleanupExpiredDrafts(LocalDateTime cutoff) {
+        List<Shipment> expiredDrafts = shipmentRepository.findByStatusAndLastUpdatedAtBefore(
+                ShipmentStatus.DRAFT,
+                cutoff
+        );
+        for (Shipment draft : expiredDrafts) {
+            parcelRepository.deleteAll(parcelRepository.findByShipmentId(draft.getId()));
+            shipmentRepository.delete(draft);
+        }
+        return expiredDrafts.size();
     }
 
     @Transactional
@@ -117,6 +144,7 @@ public class ShipmentService {
         validateConfirmable(shipment, parcels.size());
 
         shipment.setStatus(ShipmentStatus.CONFIRMED);
+        shipment.touch();
         Shipment saved = shipmentRepository.save(shipment);
         return new ShipmentDetails(saved, parcels);
     }
@@ -144,6 +172,7 @@ public class ShipmentService {
         }
 
         shipment.setCourierId(courierId);
+        shipment.touch();
         Shipment saved = shipmentRepository.save(shipment);
         return new ShipmentDetails(saved, parcelRepository.findByShipmentId(shipmentId));
     }
@@ -152,6 +181,7 @@ public class ShipmentService {
     public ShipmentDetails updateStatus(Long shipmentId, ShipmentStatus targetStatus) {
         Shipment shipment = findShipmentOrThrow(shipmentId);
         applyStatusTransition(shipment, targetStatus);
+        shipment.touch();
         Shipment saved = shipmentRepository.save(shipment);
         return new ShipmentDetails(saved, parcelRepository.findByShipmentId(shipmentId));
     }
