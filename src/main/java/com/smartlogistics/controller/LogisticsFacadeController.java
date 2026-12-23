@@ -7,6 +7,8 @@ import com.smartlogistics.dto.CreateDraftRequestDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.dto.UpdateStatusRequestDTO;
+import com.smartlogistics.dto.UserSummaryDTO;
+import com.smartlogistics.service.ShipmentBatchProcessor;
 import com.smartlogistics.service.ShipmentService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -20,67 +22,126 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
+/**
+ * Remote Facade exposing coarse-grained REST operations over ShipmentService and ShipmentBatchProcessor.
+ * Extracts inputs from request DTOs and delegates response DTO assembly to ShipmentAssembler.
+ */
 @RestController
-@RequestMapping("/api/logistics/shipments")
+@RequestMapping("/api/logistics")
 public class LogisticsFacadeController {
 
     private final ShipmentService shipmentService;
+    private final ShipmentBatchProcessor shipmentBatchProcessor;
+    private final ShipmentAssembler shipmentAssembler;
 
-    public LogisticsFacadeController(ShipmentService shipmentService) {
+    public LogisticsFacadeController(
+            ShipmentService shipmentService,
+            ShipmentBatchProcessor shipmentBatchProcessor,
+            ShipmentAssembler shipmentAssembler
+    ) {
         this.shipmentService = shipmentService;
+        this.shipmentBatchProcessor = shipmentBatchProcessor;
+        this.shipmentAssembler = shipmentAssembler;
     }
 
-    @PostMapping("/draft")
+    @GetMapping("/shipments")
+    public List<ShipmentResponseDTO> listShipments() {
+        return shipmentService.listShipments().stream()
+                .map(shipmentAssembler::toShipmentResponseDTO)
+                .toList();
+    }
+
+    @GetMapping("/users")
+    public List<UserSummaryDTO> listUsers() {
+        return shipmentService.listUsers().stream()
+                .map(shipmentAssembler::toUserSummaryDTO)
+                .toList();
+    }
+
+    @PostMapping("/shipments/draft")
     @ResponseStatus(HttpStatus.CREATED)
     public ShipmentResponseDTO createDraft(@Valid @RequestBody CreateDraftRequestDTO request) {
-        return shipmentService.createDraft(request);
+        ShipmentService.ShipmentDetails details = shipmentService.createDraft(
+                request.clientId(),
+                request.destinationZone(),
+                request.priority(),
+                shipmentAssembler.toParcelDataList(request.parcels())
+        );
+        return shipmentAssembler.toShipmentResponseDTO(details);
     }
 
-    @PostMapping("/{id}/parcels")
+    @PostMapping("/shipments/{id}/parcels")
     @ResponseStatus(HttpStatus.CREATED)
     public ShipmentResponseDTO addParcel(
             @PathVariable Long id,
             @Valid @RequestBody ParcelRequestDTO request
     ) {
-        return shipmentService.addParcel(id, request);
+        ShipmentService.ShipmentDetails details = shipmentService.addParcel(
+                id,
+                request.weightKg(),
+                request.dimensions(),
+                request.description()
+        );
+        return shipmentAssembler.toShipmentResponseDTO(details);
     }
 
-    @DeleteMapping("/{id}/parcels/{parcelId}")
+    @DeleteMapping("/shipments/{id}/parcels/{parcelId}")
     public ShipmentResponseDTO removeParcel(
             @PathVariable Long id,
             @PathVariable Long parcelId
     ) {
-        return shipmentService.removeParcel(id, parcelId);
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.removeParcel(id, parcelId)
+        );
     }
 
-    @PostMapping("/{id}/confirm")
+    @DeleteMapping("/shipments/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelDraft(@PathVariable Long id) {
+        shipmentService.cancelDraft(id);
+    }
+
+    @PostMapping("/shipments/{id}/confirm")
     public ShipmentResponseDTO confirmShipment(@PathVariable Long id) {
-        return shipmentService.confirmShipment(id);
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.confirmShipment(id)
+        );
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/shipments/{id}")
     public ShipmentResponseDTO getShipment(@PathVariable Long id) {
-        return shipmentService.getShipment(id);
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.getShipment(id)
+        );
     }
 
-    @PutMapping("/{id}/assign")
+    @PutMapping("/shipments/{id}/assign")
     public ShipmentResponseDTO assignCourier(
             @PathVariable Long id,
             @Valid @RequestBody AssignCourierRequestDTO request
     ) {
-        return shipmentService.assignCourier(id, request.courierId());
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.assignCourier(id, request.courierId())
+        );
     }
 
-    @PutMapping("/{id}/status")
+    @PutMapping("/shipments/{id}/status")
     public ShipmentResponseDTO updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateStatusRequestDTO request
     ) {
-        return shipmentService.updateStatus(id, request.status());
+        return shipmentAssembler.toShipmentResponseDTO(
+                shipmentService.updateStatus(id, request.status())
+        );
     }
 
-    @PostMapping("/batch-status")
-    public BatchTrackingResponseDTO getBatchStatus(@RequestBody BatchTrackingRequestDTO request) {
-        return shipmentService.getBatchStatus(request);
+    @PostMapping("/shipments/batch-status")
+    public BatchTrackingResponseDTO getBatchStatus(@Valid @RequestBody BatchTrackingRequestDTO request) {
+        List<ShipmentBatchProcessor.BatchItemResult> results = shipmentBatchProcessor.processBatch(
+                shipmentAssembler.toBatchItemCommands(request.requests())
+        );
+        return shipmentAssembler.toBatchTrackingResponseDTO(results);
     }
 }

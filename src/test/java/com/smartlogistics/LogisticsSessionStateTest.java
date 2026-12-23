@@ -5,13 +5,16 @@ import com.smartlogistics.dto.CreateDraftRequestDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.dto.UpdateStatusRequestDTO;
+import com.smartlogistics.model.Parcel;
 import com.smartlogistics.model.Priority;
+import com.smartlogistics.model.Shipment;
 import com.smartlogistics.model.ShipmentStatus;
 import com.smartlogistics.model.User;
 import com.smartlogistics.model.Zone;
 import com.smartlogistics.repository.ParcelRepository;
 import com.smartlogistics.repository.ShipmentRepository;
 import com.smartlogistics.repository.UserRepository;
+import com.smartlogistics.service.ShipmentService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,9 +23,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,6 +46,9 @@ class LogisticsSessionStateTest {
 
     @Autowired
     private ParcelRepository parcelRepository;
+
+    @Autowired
+    private ShipmentService shipmentService;
 
     @Test
     void draftAddRemoveParcelsAndConfirmLifecycle() {
@@ -243,6 +251,65 @@ class LogisticsSessionStateTest {
             if (createdShipmentId != null) {
                 parcelRepository.deleteAll(parcelRepository.findByShipmentId(createdShipmentId));
                 shipmentRepository.deleteById(createdShipmentId);
+            }
+        }
+    }
+
+    @Test
+    void cancelDraftAndCleanupExpiredDraftSessions() {
+        RestClient client = RestClient.create("http://localhost:" + port);
+        User demoClient = userRepository.findByUsername("client1").orElseThrow();
+        Long activeDraftId = null;
+        Long expiredDraftId = null;
+
+        try {
+            // 1. Create a DRAFT with 1 parcel and cancel it via DELETE /{id}
+            ShipmentResponseDTO toCancel = client.post()
+                    .uri("/api/logistics/shipments/draft")
+                    .body(new CreateDraftRequestDTO(
+                            demoClient.getId(),
+                            Zone.NORD,
+                            Priority.STANDARD,
+                            List.of(new ParcelRequestDTO(1.5, "15x15x15", "Cancel me"))
+                    ))
+                    .retrieve()
+                    .body(ShipmentResponseDTO.class);
+            assertNotNull(toCancel);
+
+            ResponseEntity<Void> deleteRes = client.delete()
+                    .uri("/api/logistics/shipments/{id}", toCancel.id())
+                    .retrieve()
+                    .toBodilessEntity();
+            assertEquals(204, deleteRes.getStatusCode().value());
+            assertFalse(shipmentRepository.existsById(toCancel.id()));
+            assertTrue(parcelRepository.findByShipmentId(toCancel.id()).isEmpty());
+
+            // 2. Create two drafts: one active, one expired (lastUpdatedAt 2 hours ago)
+            Shipment active = shipmentRepository.save(
+                    new Shipment("TRK-ACT-" + System.nanoTime(), demoClient.getId(), Zone.SUD, Priority.STANDARD)
+            );
+            activeDraftId = active.getId();
+
+            Shipment expired = new Shipment("TRK-EXP-" + System.nanoTime(), demoClient.getId(), Zone.CENTRO, Priority.EXPRESS);
+            expired.setLastUpdatedAt(LocalDateTime.now().minusHours(2));
+            expired = shipmentRepository.save(expired);
+            expiredDraftId = expired.getId();
+            parcelRepository.save(new Parcel(expired, 2.0, "20x20x20", "Abandoned item"));
+
+            int cleaned = shipmentService.cleanupExpiredDrafts(LocalDateTime.now().minusMinutes(30));
+            assertTrue(cleaned >= 1);
+            assertFalse(shipmentRepository.existsById(expiredDraftId));
+            assertTrue(parcelRepository.findByShipmentId(expiredDraftId).isEmpty());
+            assertTrue(shipmentRepository.existsById(activeDraftId));
+            expiredDraftId = null;
+        } finally {
+            if (activeDraftId != null && shipmentRepository.existsById(activeDraftId)) {
+                parcelRepository.deleteAll(parcelRepository.findByShipmentId(activeDraftId));
+                shipmentRepository.deleteById(activeDraftId);
+            }
+            if (expiredDraftId != null && shipmentRepository.existsById(expiredDraftId)) {
+                parcelRepository.deleteAll(parcelRepository.findByShipmentId(expiredDraftId));
+                shipmentRepository.deleteById(expiredDraftId);
             }
         }
     }

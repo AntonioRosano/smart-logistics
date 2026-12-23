@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
@@ -21,7 +23,7 @@ class DataSeederTest {
     private DataSeeder dataSeeder;
 
     @Test
-    void seedsDemoUsersIdempotently() {
+    void seedsDemoUsersIdempotentlyWithSaltedScryptHashes() {
         long countBefore = userRepository.count();
         assertTrue(countBefore >= 3);
 
@@ -33,6 +35,14 @@ class DataSeederTest {
 
         User admin = userRepository.findByUsername("admin1").orElseThrow();
         assertEquals(Role.ADMIN, admin.getRole());
+
+        // Verify SCrypt password hashing with unique per-user random salt
+        assertTrue(DataSeeder.verifyPassword("password123", client.getPasswordHash()));
+        assertTrue(DataSeeder.verifyPassword("password123", courier.getPasswordHash()));
+        assertTrue(DataSeeder.verifyPassword("password123", admin.getPasswordHash()));
+        assertFalse(DataSeeder.verifyPassword("wrong-password", client.getPasswordHash()));
+        assertNotEquals(client.getPasswordHash(), courier.getPasswordHash());
+        assertNotEquals(client.getPasswordHash(), admin.getPasswordHash());
 
         // Re-running the seeder must not duplicate users
         dataSeeder.run();

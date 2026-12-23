@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Logistics &amp; Delivery</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <div>
+                <h1>Smart Logistics &amp; Delivery</h1>
+                <p class="subtitle">Interfaccia operativa base (M3 &mdash; senza autenticazione)</p>
+            </div>
+            <button type="button" id="btn-refresh-all" class="btn btn-secondary">Aggiorna dati</button>
+        </div>
+    </header>
+
+    <nav class="tabbar" aria-label="Sezioni applicative">
+        <div class="container tabbar-inner">
+            <button type="button" class="tab-btn active" data-tab="client">Client</button>
+            <button type="button" class="tab-btn" data-tab="courier">Courier</button>
+            <button type="button" class="tab-btn" data-tab="admin">Admin</button>
+        </div>
+    </nav>
+
+    <main class="container main-content">
+        <div id="feedback-banner" class="banner hidden" role="status" aria-live="polite">
+            <span id="feedback-message"></span>
+            <button type="button" id="feedback-close" class="banner-close" aria-label="Chiudi">&times;</button>
+        </div>
+
+        <!-- CLIENT TAB -->
+        <section id="tab-client" class="tab-panel">
+            <div class="toolbar">
+                <label for="client-select">Cliente attivo:</label>
+                <select id="client-select"></select>
+            </div>
+
+            <div class="grid-2">
+                <!-- Create Draft -->
+                <div class="card">
+                    <h2>Nuova spedizione (DRAFT)</h2>
+                    <form id="form-create-draft" class="stack">
+                        <div class="form-row">
+                            <div class="field">
+                                <label for="draft-zone">Zona di destinazione</label>
+                                <select id="draft-zone" required>
+                                    <option value="NORD">NORD</option>
+                                    <option value="CENTRO">CENTRO</option>
+                                    <option value="SUD">SUD</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="draft-priority">Priorit&agrave;</label>
+                                <select id="draft-priority" required>
+                                    <option value="STANDARD">STANDARD</option>
+                                    <option value="EXPRESS">EXPRESS</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <fieldset class="fieldset">
+                            <legend>Pacco iniziale (opzionale)</legend>
+                            <div class="form-row">
+                                <div class="field">
+                                    <label for="init-weight">Peso (kg)</label>
+                                    <input type="number" id="init-weight" step="0.1" min="0.1" placeholder="es. 2.5">
+                                </div>
+                                <div class="field">
+                                    <label for="init-dimensions">Dimensioni</label>
+                                    <input type="text" id="init-dimensions" placeholder="es. 30x20x15">
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label for="init-description">Descrizione</label>
+                                <input type="text" id="init-description" placeholder="es. Documenti o hardware">
+                            </div>
+                        </fieldset>
+
+                        <div class="actions">
+                            <button type="submit" class="btn btn-primary">Crea bozza</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Active Draft Editor (Session State) -->
+                <div class="card">
+                    <h2>Bozza attiva (Session State)</h2>
+                    <div id="active-draft-empty" class="empty-state">
+                        Nessuna bozza selezionata. Crea una nuova bozza oppure seleziona una spedizione in stato <code>DRAFT</code> dalla tabella qui sotto.
+                    </div>
+                    <div id="active-draft-panel" class="hidden stack">
+                        <div class="meta-bar">
+                            <div>
+                                <strong>#<span id="active-draft-id"></span></strong>
+                                &middot;
+                                <code id="active-draft-tracking"></code>
+                            </div>
+                            <div id="active-draft-badges" class="inline-badges"></div>
+                        </div>
+
+                        <div>
+                            <h3>Pacchi nella bozza</h3>
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Peso (kg)</th>
+                                        <th>Dimensioni</th>
+                                        <th>Descrizione</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="active-draft-parcels"></tbody>
+                            </table>
+                        </div>
+
+                        <form id="form-add-parcel" class="fieldset stack">
+                            <legend>Aggiungi pacco alla bozza</legend>
+                            <div class="form-row">
+                                <div class="field">
+                                    <label for="parcel-weight">Peso (kg)</label>
+                                    <input type="number" id="parcel-weight" step="0.1" min="0.1" required placeholder="es. 1.5">
+                                </div>
+                                <div class="field">
+                                    <label for="parcel-dimensions">Dimensioni</label>
+                                    <input type="text" id="parcel-dimensions" required placeholder="es. 25x20x10">
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label for="parcel-description">Descrizione</label>
+                                <input type="text" id="parcel-description" placeholder="es. Accessori">
+                            </div>
+                            <div class="actions">
+                                <button type="submit" class="btn btn-secondary">Aggiungi pacco</button>
+                            </div>
+                        </form>
+
+                        <div class="actions actions-split">
+                            <button type="button" id="btn-confirm-draft" class="btn btn-primary">Conferma spedizione</button>
+                            <button type="button" id="btn-cancel-draft" class="btn btn-danger">Annulla bozza</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Client Shipments List -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Spedizioni del cliente</h2>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Tracking</th>
+                                <th>Zona</th>
+                                <th>Priorit&agrave;</th>
+                                <th>Stato</th>
+                                <th>Pacchi</th>
+                                <th>Corriere</th>
+                                <th>Azioni</th>
+                            </tr>
+                        </thead>
+                        <tbody id="client-shipments-body"></tbody>
+                    </table>
+                </div>
+                <div id="client-shipment-detail" class="detail-box hidden"></div>
+            </div>
+
+            <!-- Request Batch -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>Richiesta stato in batch (Request Batch)</h2>
+                    <button type="button" id="btn-add-batch-row" class="btn btn-secondary btn-sm">+ Aggiungi voce</button>
+                </div>
+                <p class="help-text">
+                    Invia pi&ugrave; richieste correlate da <code>requestId</code> in una singola chiamata <code>POST /api/logistics/shipments/batch-status</code>.
+                </p>
+                <form id="form-batch-status" class="stack">
+                    <div id="batch-rows" class="stack-sm"></div>
+                    <div class="actions">
+                        <button type="submit" class="btn btn-primary">Esegui batch status</button>
+                    </div>
+                </form>
+                <div id="batch-results-wrap" class="hidden">
+                    <h3>Risultati correlati</h3>
+                    <div class="table-wrap">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Request ID</th>
+                                    <th>Esito</th>
+                                    <th>Spedizioni / Errore</th>
+                                </tr>
+                            </thead>
+                            <tbody id="batch-results-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- COURIER TAB -->
+        <section id="tab-courier" class="tab-panel hidden">
+            <div class="toolbar">
+                <label for="courier-select">Corriere attivo:</label>
+                <select id="courier-select"></select>
+                <button type="button" id="btn-load-courier-batch" class="btn btn-secondary btn-sm">
+                    Ricarica carico (Batch Status)
+                </button>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>Spedizioni assegnate al corriere</h2>
+                </div>
+                <p class="help-text">
+                    Carico recuperato tramite <code>POST /api/logistics/shipments/batch-status</code> per <code>courierId</code>; aggiornamenti di stato tramite <code>PUT /api/logistics/shipments/{id}/status</code>.
+                </p>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Tracking</th>
+                                <th>Zona</th>
+                                <th>Priorit&agrave;</th>
+                                <th>Stato</th>
+                                <th>Stima</th>
+                                <th>Pacchi</th>
+                                <th>Retry</th>
+                                <th>Azioni consegna</th>
+                            </tr>
+                        </thead>
+                        <tbody id="courier-shipments-body"></tbody>
+                    </table>
+                </div>
+                <div id="courier-shipment-detail" class="detail-box hidden"></div>
+            </div>
+        </section>
+
+        <!-- ADMIN TAB -->
+        <section id="tab-admin" class="tab-panel hidden">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Panoramica spedizioni</h2>
+                    <div class="actions">
+                        <select id="admin-status-filter" aria-label="Filtra per stato">
+                            <option value="ALL">Tutti gli stati</option>
+                            <option value="DRAFT">DRAFT</option>
+                            <option value="CONFIRMED">CONFIRMED</option>
+                            <option value="IN_TRANSIT">IN_TRANSIT</option>
+                            <option value="DELIVERED">DELIVERED</option>
+                            <option value="FAILED">FAILED</option>
+                        </select>
+                        <button type="button" id="btn-admin-refresh" class="btn btn-secondary btn-sm">Aggiorna</button>
+                    </div>
+                </div>
+                <p class="help-text">
+                    Assegna un corriere alle spedizioni in stato <code>CONFIRMED</code> tramite <code>PUT /api/logistics/shipments/{id}/assign</code>.
+                </p>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Tracking</th>
+                                <th>Cliente</th>
+                                <th>Zona</th>
+                                <th>Priorit&agrave;</th>
+                                <th>Stato</th>
+                                <th>Pacchi</th>
+                                <th>Retry</th>
+                                <th>Corriere / Assegnazione</th>
+                                <th>Azioni</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-shipments-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Ricerca spedizione per ID (<code>GET /api/logistics/shipments/{id}</code>)</h2>
+                <form id="form-admin-lookup" class="inline-form">
+                    <label for="admin-lookup-id">ID spedizione:</label>
+                    <input type="number" id="admin-lookup-id" min="1" required placeholder="es. 1">
+                    <button type="submit" class="btn btn-primary btn-sm">Cerca</button>
+                </form>
+                <div id="admin-shipment-detail" class="detail-box hidden"></div>
+            </div>
+        </section>
+
+        <!-- Collapsible API JSON Inspector -->
+        <details id="api-inspector" class="card inspector">
+            <summary>
+                Ultima risposta API (JSON)
+                <span id="inspector-meta" class="inspector-meta">Nessuna chiamata eseguita</span>
+            </summary>
+            <pre id="inspector-body" class="code-block">{}</pre>
+        </details>
+    </main>
+
+    <script src="/app.js"></script>
+</body>
+</html>
