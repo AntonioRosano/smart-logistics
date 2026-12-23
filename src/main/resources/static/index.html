@@ -204,19 +204,94 @@
             </div>
         </section>
 
-        <!-- COURIER TAB (completed in Task 3) -->
+        <!-- COURIER TAB -->
         <section id="tab-courier" class="tab-panel hidden">
+            <div class="toolbar">
+                <label for="courier-select">Corriere attivo:</label>
+                <select id="courier-select"></select>
+                <button type="button" id="btn-load-courier-batch" class="btn btn-secondary btn-sm">
+                    Ricarica carico (Batch Status)
+                </button>
+            </div>
+
             <div class="card">
-                <h2>Area Corriere</h2>
-                <p class="empty-state">Sezione in preparazione (Task 3).</p>
+                <div class="card-header">
+                    <h2>Spedizioni assegnate al corriere</h2>
+                </div>
+                <p class="help-text">
+                    Carico recuperato tramite <code>POST /api/logistics/shipments/batch-status</code> per <code>courierId</code>; aggiornamenti di stato tramite <code>PUT /api/logistics/shipments/{id}/status</code>.
+                </p>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Tracking</th>
+                                <th>Zona</th>
+                                <th>Priorit&agrave;</th>
+                                <th>Stato</th>
+                                <th>Stima</th>
+                                <th>Pacchi</th>
+                                <th>Retry</th>
+                                <th>Azioni consegna</th>
+                            </tr>
+                        </thead>
+                        <tbody id="courier-shipments-body"></tbody>
+                    </table>
+                </div>
+                <div id="courier-shipment-detail" class="detail-box hidden"></div>
             </div>
         </section>
 
-        <!-- ADMIN TAB (completed in Task 3) -->
+        <!-- ADMIN TAB -->
         <section id="tab-admin" class="tab-panel hidden">
             <div class="card">
-                <h2>Area Amministratore</h2>
-                <p class="empty-state">Sezione in preparazione (Task 3).</p>
+                <div class="card-header">
+                    <h2>Panoramica spedizioni</h2>
+                    <div class="actions">
+                        <select id="admin-status-filter" aria-label="Filtra per stato">
+                            <option value="ALL">Tutti gli stati</option>
+                            <option value="DRAFT">DRAFT</option>
+                            <option value="CONFIRMED">CONFIRMED</option>
+                            <option value="IN_TRANSIT">IN_TRANSIT</option>
+                            <option value="DELIVERED">DELIVERED</option>
+                            <option value="FAILED">FAILED</option>
+                        </select>
+                        <button type="button" id="btn-admin-refresh" class="btn btn-secondary btn-sm">Aggiorna</button>
+                    </div>
+                </div>
+                <p class="help-text">
+                    Assegna un corriere alle spedizioni in stato <code>CONFIRMED</code> tramite <code>PUT /api/logistics/shipments/{id}/assign</code>.
+                </p>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Tracking</th>
+                                <th>Cliente</th>
+                                <th>Zona</th>
+                                <th>Priorit&agrave;</th>
+                                <th>Stato</th>
+                                <th>Pacchi</th>
+                                <th>Retry</th>
+                                <th>Corriere / Assegnazione</th>
+                                <th>Azioni</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-shipments-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Ricerca spedizione per ID (<code>GET /api/logistics/shipments/{id}</code>)</h2>
+                <form id="form-admin-lookup" class="inline-form">
+                    <label for="admin-lookup-id">ID spedizione:</label>
+                    <input type="number" id="admin-lookup-id" min="1" required placeholder="es. 1">
+                    <button type="submit" class="btn btn-primary btn-sm">Cerca</button>
+                </form>
+                <div id="admin-shipment-detail" class="detail-box hidden"></div>
             </div>
         </section>
 

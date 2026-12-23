@@ -422,6 +422,38 @@ select:focus {
     background-color: #fafbfc;
 }
 
+.inline-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.inline-form label {
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.inline-form input[type="number"] {
+    width: 140px;
+}
+
+.assign-inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.assign-inline select {
+    padding: 4px 6px;
+    font-size: 12.5px;
+}
+
+.muted-text {
+    color: #59636e;
+    font-size: 12.5px;
+}
+
 .batch-row {
     display: grid;
     grid-template-columns: 140px 150px 1fr auto;
