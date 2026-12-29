@@ -1,21 +1,22 @@
 package com.smartlogistics;
 
 import com.smartlogistics.dto.CreateDraftRequestDTO;
+import com.smartlogistics.dto.LoginRequestDTO;
+import com.smartlogistics.dto.LoginResponseDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.dto.UserSummaryDTO;
 import com.smartlogistics.model.Priority;
 import com.smartlogistics.model.Role;
-import com.smartlogistics.model.User;
 import com.smartlogistics.model.Zone;
 import com.smartlogistics.repository.ParcelRepository;
 import com.smartlogistics.repository.ShipmentRepository;
-import com.smartlogistics.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 
@@ -33,19 +34,30 @@ class LogisticsSupportEndpointsTest {
     private int port;
 
     @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
     private ShipmentRepository shipmentRepository;
 
     @Autowired
     private ParcelRepository parcelRepository;
 
+    private RestClient authenticatedClient(String username) {
+        RestClient base = RestClient.create("http://localhost:" + port);
+        LoginResponseDTO login = base.post()
+                .uri("/api/auth/login")
+                .body(new LoginRequestDTO(username, "password123"))
+                .retrieve()
+                .body(LoginResponseDTO.class);
+        assertNotNull(login);
+        return RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + login.token())
+                .build();
+    }
+
     @Test
     void listUsersReturnsSeededUsersWithoutPasswordHash() {
-        RestClient client = RestClient.create("http://localhost:" + port);
+        RestClient admin = authenticatedClient("admin1");
 
-        ResponseEntity<String> rawResponse = client.get()
+        ResponseEntity<String> rawResponse = admin.get()
                 .uri("/api/logistics/users")
                 .retrieve()
                 .toEntity(String.class);
@@ -54,7 +66,7 @@ class LogisticsSupportEndpointsTest {
         assertNotNull(rawBody);
         assertFalse(rawBody.contains("passwordHash"));
 
-        List<UserSummaryDTO> users = client.get()
+        List<UserSummaryDTO> users = admin.get()
                 .uri("/api/logistics/users")
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {
@@ -67,15 +79,14 @@ class LogisticsSupportEndpointsTest {
 
     @Test
     void listShipmentsReturnsCreatedShipmentWithParcels() {
-        RestClient client = RestClient.create("http://localhost:" + port);
-        User demoClient = userRepository.findByUsername("client1").orElseThrow();
+        RestClient client = authenticatedClient("client1");
+        RestClient admin = authenticatedClient("admin1");
         Long createdId = null;
 
         try {
             ShipmentResponseDTO created = client.post()
                     .uri("/api/logistics/shipments/draft")
                     .body(new CreateDraftRequestDTO(
-                            demoClient.getId(),
                             Zone.NORD,
                             Priority.EXPRESS,
                             List.of(new ParcelRequestDTO(3.5, "40x30x20", "Monitor"))
@@ -85,7 +96,7 @@ class LogisticsSupportEndpointsTest {
             assertNotNull(created);
             createdId = created.id();
 
-            List<ShipmentResponseDTO> shipments = client.get()
+            List<ShipmentResponseDTO> shipments = admin.get()
                     .uri("/api/logistics/shipments")
                     .retrieve()
                     .body(new ParameterizedTypeReference<>() {

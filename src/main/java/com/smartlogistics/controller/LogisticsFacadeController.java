@@ -6,6 +6,9 @@ import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.dto.UpdateStatusRequestDTO;
 import com.smartlogistics.dto.UserSummaryDTO;
+import com.smartlogistics.exception.AuthenticationException;
+import com.smartlogistics.security.AuthenticatedUser;
+import com.smartlogistics.security.SecurityContext;
 import com.smartlogistics.service.ShipmentService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -61,8 +64,12 @@ public class LogisticsFacadeController {
         @PostMapping("/shipments/draft")
         @ResponseStatus(HttpStatus.CREATED)
         public ShipmentResponseDTO createDraft(@Valid @RequestBody CreateDraftRequestDTO request) {
+                AuthenticatedUser currentUser = SecurityContext.getCurrentUser();
+                if (currentUser == null) {
+                        throw new AuthenticationException("Authentication required");
+                }
                 ShipmentService.ShipmentDetails details = shipmentService.createDraft(
-                                request.clientId(),
+                                currentUser.userId(),
                                 request.destinationZone(),
                                 request.priority(),
                                 shipmentAssembler.toParcelDataList(request.parcels()));
