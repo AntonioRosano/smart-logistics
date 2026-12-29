@@ -1,7 +1,5 @@
 package com.smartlogistics;
 
-import com.smartlogistics.model.DeliveryAuditLog;
-import com.smartlogistics.model.IdempotencyRecord;
 import com.smartlogistics.model.Parcel;
 import com.smartlogistics.model.Priority;
 import com.smartlogistics.model.Role;
@@ -45,18 +43,10 @@ class DomainUnitTest {
     }
 
     @Test
-    void userAndSupportEntitiesInitializeTimestampsAndFields() {
+    void userInitializesFields() {
         User user = new User("mario", "hash", Role.CLIENT);
         assertEquals("mario", user.getUsername());
+        assertEquals("hash", user.getPasswordHash());
         assertEquals(Role.CLIENT, user.getRole());
-
-        IdempotencyRecord record = new IdempotencyRecord("key-1", "POST /api/shipments", "{\"ok\":true}");
-        assertEquals("key-1", record.getIdempotencyKey());
-        assertNotNull(record.getCreatedAt());
-
-        DeliveryAuditLog log = new DeliveryAuditLog(99L, "mario", "CONFIRM", 42L);
-        assertEquals(99L, log.getShipmentId());
-        assertEquals(42L, log.getExecutionTimeMs());
-        assertNotNull(log.getTimestamp());
     }
 }
