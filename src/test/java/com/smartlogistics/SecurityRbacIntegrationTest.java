@@ -130,22 +130,23 @@ class SecurityRbacIntegrationTest {
 
     @Test
     void ownershipEnforcementBlocksOtherClientAndOtherCourier() {
-        User otherClient = userRepository.save(
-                new User("client_tmp_" + UUID.randomUUID(), passwordHasher.hash("secret123"), Role.CLIENT)
-        );
-        User otherCourier = userRepository.save(
-                new User("courier_tmp_" + UUID.randomUUID(), passwordHasher.hash("secret123"), Role.COURIER)
-        );
-        User courier1 = userRepository.findByUsername("courier1").orElseThrow();
-
-        RestClient client1Http = authenticatedClient("client1", "password123");
-        RestClient otherClientHttp = authenticatedClient(otherClient.getUsername(), "secret123");
-        RestClient otherCourierHttp = authenticatedClient(otherCourier.getUsername(), "secret123");
-        RestClient adminHttp = authenticatedClient("admin1", "password123");
-
+        User otherClient = null;
+        User otherCourier = null;
         Long shipmentId = null;
 
         try {
+            otherClient = userRepository.save(
+                    new User("client_tmp_" + UUID.randomUUID(), passwordHasher.hash("secret123"), Role.CLIENT)
+            );
+            otherCourier = userRepository.save(
+                    new User("courier_tmp_" + UUID.randomUUID(), passwordHasher.hash("secret123"), Role.COURIER)
+            );
+            User courier1 = userRepository.findByUsername("courier1").orElseThrow();
+
+            RestClient client1Http = authenticatedClient("client1", "password123");
+            RestClient otherClientHttp = authenticatedClient(otherClient.getUsername(), "secret123");
+            RestClient otherCourierHttp = authenticatedClient(otherCourier.getUsername(), "secret123");
+            RestClient adminHttp = authenticatedClient("admin1", "password123");
             ShipmentResponseDTO draft = client1Http.post()
                     .uri("/api/logistics/shipments/draft")
                     .body(new CreateDraftRequestDTO(
@@ -214,8 +215,12 @@ class SecurityRbacIntegrationTest {
                 parcelRepository.deleteAll(parcelRepository.findByShipmentId(shipmentId));
                 shipmentRepository.deleteById(shipmentId);
             }
-            userRepository.delete(otherClient);
-            userRepository.delete(otherCourier);
+            if (otherClient != null) {
+                userRepository.delete(otherClient);
+            }
+            if (otherCourier != null) {
+                userRepository.delete(otherCourier);
+            }
         }
     }
 
