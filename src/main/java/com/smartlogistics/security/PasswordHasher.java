@@ -18,7 +18,8 @@ public class PasswordHasher {
     }
 
     public boolean verify(String rawPassword, String storedHash) {
-        return storedHash != null && isScryptHash(storedHash) && SCryptUtil.check(rawPassword, storedHash);
+        return rawPassword != null && storedHash != null && isScryptHash(storedHash)
+                && SCryptUtil.check(rawPassword, storedHash);
     }
 
     public boolean isScryptHash(String hash) {
