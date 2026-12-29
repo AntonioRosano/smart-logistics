@@ -2,6 +2,8 @@ package com.smartlogistics;
 
 import com.smartlogistics.dto.AssignCourierRequestDTO;
 import com.smartlogistics.dto.CreateDraftRequestDTO;
+import com.smartlogistics.dto.LoginRequestDTO;
+import com.smartlogistics.dto.LoginResponseDTO;
 import com.smartlogistics.dto.ParcelRequestDTO;
 import com.smartlogistics.dto.ShipmentResponseDTO;
 import com.smartlogistics.dto.UpdateStatusRequestDTO;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -50,16 +53,29 @@ class LogisticsSessionStateTest {
     @Autowired
     private ShipmentService shipmentService;
 
+    private RestClient authenticatedClient(String username) {
+        RestClient base = RestClient.create("http://localhost:" + port);
+        LoginResponseDTO login = base.post()
+                .uri("/api/auth/login")
+                .body(new LoginRequestDTO(username, "password123"))
+                .retrieve()
+                .body(LoginResponseDTO.class);
+        assertNotNull(login);
+        return RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + login.token())
+                .build();
+    }
+
     @Test
     void draftAddRemoveParcelsAndConfirmLifecycle() {
-        RestClient client = RestClient.create("http://localhost:" + port);
-        User demoClient = userRepository.findByUsername("client1").orElseThrow();
+        RestClient client = authenticatedClient("client1");
         Long createdShipmentId = null;
 
         try {
             // 1. Create empty DRAFT
             CreateDraftRequestDTO draftReq = new CreateDraftRequestDTO(
-                    demoClient.getId(), Zone.NORD, Priority.EXPRESS, List.of()
+                    Zone.NORD, Priority.EXPRESS, List.of()
             );
             ResponseEntity<ShipmentResponseDTO> draftRes = client.post()
                     .uri("/api/logistics/shipments/draft")
@@ -150,15 +166,16 @@ class LogisticsSessionStateTest {
 
     @Test
     void assignCourierAndUpdateDeliveryStatusLifecycle() {
-        RestClient client = RestClient.create("http://localhost:" + port);
+        RestClient client = authenticatedClient("client1");
+        RestClient courier = authenticatedClient("courier1");
+        RestClient admin = authenticatedClient("admin1");
         User demoClient = userRepository.findByUsername("client1").orElseThrow();
         User demoCourier = userRepository.findByUsername("courier1").orElseThrow();
         Long createdShipmentId = null;
 
         try {
-            // 1. Create DRAFT with 1 parcel and confirm
+            // 1. Create DRAFT with 1 parcel and confirm as client1
             CreateDraftRequestDTO draftReq = new CreateDraftRequestDTO(
-                    demoClient.getId(),
                     Zone.CENTRO,
                     Priority.STANDARD,
                     List.of(new ParcelRequestDTO(1.2, "20x15x10", "Documents"))
@@ -180,15 +197,15 @@ class LogisticsSessionStateTest {
             Long shipmentId = createdShipmentId;
             assertThrows(
                     HttpClientErrorException.BadRequest.class,
-                    () -> client.put()
+                    () -> admin.put()
                             .uri("/api/logistics/shipments/{id}/assign", shipmentId)
                             .body(new AssignCourierRequestDTO(demoClient.getId()))
                             .retrieve()
                             .toBodilessEntity()
             );
 
-            // 3. Assign courier1
-            ShipmentResponseDTO assigned = client.put()
+            // 3. Assign courier1 as admin1
+            ShipmentResponseDTO assigned = admin.put()
                     .uri("/api/logistics/shipments/{id}/assign", createdShipmentId)
                     .body(new AssignCourierRequestDTO(demoCourier.getId()))
                     .retrieve()
@@ -196,8 +213,8 @@ class LogisticsSessionStateTest {
             assertNotNull(assigned);
             assertEquals(demoCourier.getId(), assigned.courierId());
 
-            // 4. IN_TRANSIT -> FAILED (retryCount = 1) -> IN_TRANSIT -> DELIVERED
-            ShipmentResponseDTO inTransit = client.put()
+            // 4. IN_TRANSIT -> FAILED (retryCount = 1) -> IN_TRANSIT -> DELIVERED as courier1
+            ShipmentResponseDTO inTransit = courier.put()
                     .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
                     .body(new UpdateStatusRequestDTO(ShipmentStatus.IN_TRANSIT))
                     .retrieve()
@@ -205,7 +222,7 @@ class LogisticsSessionStateTest {
             assertNotNull(inTransit);
             assertEquals(ShipmentStatus.IN_TRANSIT, inTransit.status());
 
-            ShipmentResponseDTO failed = client.put()
+            ShipmentResponseDTO failed = courier.put()
                     .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
                     .body(new UpdateStatusRequestDTO(ShipmentStatus.FAILED))
                     .retrieve()
@@ -214,13 +231,13 @@ class LogisticsSessionStateTest {
             assertEquals(ShipmentStatus.FAILED, failed.status());
             assertEquals(1, failed.retryCount());
 
-            client.put()
+            courier.put()
                     .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
                     .body(new UpdateStatusRequestDTO(ShipmentStatus.IN_TRANSIT))
                     .retrieve()
                     .body(ShipmentResponseDTO.class);
 
-            ShipmentResponseDTO delivered = client.put()
+            ShipmentResponseDTO delivered = courier.put()
                     .uri("/api/logistics/shipments/{id}/status", createdShipmentId)
                     .body(new UpdateStatusRequestDTO(ShipmentStatus.DELIVERED))
                     .retrieve()
@@ -232,7 +249,7 @@ class LogisticsSessionStateTest {
             // 5. Illegal status transition from DELIVERED returns 400
             assertThrows(
                     HttpClientErrorException.BadRequest.class,
-                    () -> client.put()
+                    () -> courier.put()
                             .uri("/api/logistics/shipments/{id}/status", shipmentId)
                             .body(new UpdateStatusRequestDTO(ShipmentStatus.IN_TRANSIT))
                             .retrieve()
@@ -242,7 +259,7 @@ class LogisticsSessionStateTest {
             // 6. Missing shipment returns 404
             assertThrows(
                     HttpClientErrorException.NotFound.class,
-                    () -> client.get()
+                    () -> admin.get()
                             .uri("/api/logistics/shipments/{id}", 999999L)
                             .retrieve()
                             .toBodilessEntity()
@@ -257,7 +274,7 @@ class LogisticsSessionStateTest {
 
     @Test
     void cancelDraftAndCleanupExpiredDraftSessions() {
-        RestClient client = RestClient.create("http://localhost:" + port);
+        RestClient client = authenticatedClient("client1");
         User demoClient = userRepository.findByUsername("client1").orElseThrow();
         Long activeDraftId = null;
         Long expiredDraftId = null;
@@ -267,7 +284,6 @@ class LogisticsSessionStateTest {
             ShipmentResponseDTO toCancel = client.post()
                     .uri("/api/logistics/shipments/draft")
                     .body(new CreateDraftRequestDTO(
-                            demoClient.getId(),
                             Zone.NORD,
                             Priority.STANDARD,
                             List.of(new ParcelRequestDTO(1.5, "15x15x15", "Cancel me"))

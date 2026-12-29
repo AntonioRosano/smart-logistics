@@ -4,6 +4,7 @@ import com.smartlogistics.config.DataSeeder;
 import com.smartlogistics.model.Role;
 import com.smartlogistics.model.User;
 import com.smartlogistics.repository.UserRepository;
+import com.smartlogistics.security.PasswordHasher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -22,6 +23,9 @@ class DataSeederTest {
     @Autowired
     private DataSeeder dataSeeder;
 
+    @Autowired
+    private PasswordHasher passwordHasher;
+
     @Test
     void seedsDemoUsersIdempotentlyWithSaltedScryptHashes() {
         long countBefore = userRepository.count();
@@ -37,10 +41,10 @@ class DataSeederTest {
         assertEquals(Role.ADMIN, admin.getRole());
 
         // Verify SCrypt password hashing with unique per-user random salt
-        assertTrue(DataSeeder.verifyPassword("password123", client.getPasswordHash()));
-        assertTrue(DataSeeder.verifyPassword("password123", courier.getPasswordHash()));
-        assertTrue(DataSeeder.verifyPassword("password123", admin.getPasswordHash()));
-        assertFalse(DataSeeder.verifyPassword("wrong-password", client.getPasswordHash()));
+        assertTrue(passwordHasher.verify("password123", client.getPasswordHash()));
+        assertTrue(passwordHasher.verify("password123", courier.getPasswordHash()));
+        assertTrue(passwordHasher.verify("password123", admin.getPasswordHash()));
+        assertFalse(passwordHasher.verify("wrong-password", client.getPasswordHash()));
         assertNotEquals(client.getPasswordHash(), courier.getPasswordHash());
         assertNotEquals(client.getPasswordHash(), admin.getPasswordHash());
 

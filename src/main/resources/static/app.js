@@ -4,15 +4,12 @@ const state = {
     activeTab: "client",
     selectedClientId: null,
     selectedCourierId: null,
-    courierBatchByTracking: {},
     adminStatusFilter: "ALL",
-    activeDraftId: null,
-    batchRowCounter: 0
+    activeDraftId: null
 };
 
 document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
-    addBatchRow("req-1", "trackingCode", "");
     bootstrapData();
 });
 
@@ -39,19 +36,13 @@ function bindEvents() {
     document.getElementById("btn-confirm-draft").addEventListener("click", handleConfirmDraft);
     document.getElementById("btn-cancel-draft").addEventListener("click", handleCancelDraft);
 
-    document.getElementById("btn-add-batch-row").addEventListener("click", () => {
-        state.batchRowCounter += 1;
-        addBatchRow(`req-${state.batchRowCounter}`, "trackingCode", "");
-    });
-    document.getElementById("form-batch-status").addEventListener("submit", handleBatchStatus);
-
     document.getElementById("courier-select").addEventListener("change", (event) => {
         state.selectedCourierId = Number(event.target.value) || null;
         document.getElementById("courier-shipment-detail").classList.add("hidden");
-        loadCourierBatch();
+        renderCourierView();
     });
-    document.getElementById("btn-load-courier-batch").addEventListener("click", () => {
-        loadCourierBatch("Carico corriere aggiornato.");
+    document.getElementById("btn-refresh-courier").addEventListener("click", () => {
+        refreshShipments("Carico corriere aggiornato.");
     });
 
     document.getElementById("admin-status-filter").addEventListener("change", (event) => {
@@ -83,11 +74,7 @@ async function bootstrapData() {
 async function refreshShipments(successMessage) {
     try {
         state.shipments = await apiRequest("GET", "/api/logistics/shipments");
-        if (state.activeTab === "courier" && state.selectedCourierId) {
-            await loadCourierBatch(null, true);
-        } else {
-            renderAllViews();
-        }
+        renderAllViews();
         if (successMessage) {
             showFeedback("success", successMessage);
         }
@@ -153,8 +140,8 @@ function switchTab(tabName) {
     document.querySelectorAll(".tab-panel").forEach((panel) => {
         panel.classList.toggle("hidden", panel.id !== `tab-${tabName}`);
     });
-    if (tabName === "courier" && state.selectedCourierId) {
-        loadCourierBatch();
+    if (tabName === "courier") {
+        renderCourierView();
     } else if (tabName === "admin") {
         renderAdminView();
     }
@@ -475,61 +462,20 @@ function syncOpenDetailBoxes() {
     });
 }
 
-async function loadCourierBatch(successMessage, skipShipmentsReload = false) {
-    if (!state.selectedCourierId) {
-        state.courierBatchByTracking = {};
-        renderCourierView();
-        return;
-    }
-
-    try {
-        if (!skipShipmentsReload) {
-            state.shipments = await apiRequest("GET", "/api/logistics/shipments");
-        }
-        const batchResult = await apiRequest("POST", "/api/logistics/shipments/batch-status", {
-            requests: [
-                {
-                    requestId: `courier-${state.selectedCourierId}`,
-                    trackingCode: null,
-                    courierId: state.selectedCourierId
-                }
-            ]
-        });
-
-        const map = {};
-        const first = (batchResult.responses || [])[0];
-        if (first && first.shipments) {
-            first.shipments.forEach((item) => {
-                map[item.trackingCode] = item;
-            });
-        }
-        state.courierBatchByTracking = map;
-        renderAllViews();
-        if (successMessage) {
-            showFeedback("success", successMessage);
-        }
-    } catch (err) {
-        showFeedback("error", err.message);
-    }
-}
-
 function renderCourierView() {
     const tbody = document.getElementById("courier-shipments-body");
     if (!state.selectedCourierId) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty-state">Nessun corriere selezionato.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Nessun corriere selezionato.</td></tr>`;
         return;
     }
 
     const assigned = state.shipments.filter((s) => s.courierId === state.selectedCourierId);
     if (assigned.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty-state">Nessuna spedizione assegnata a questo corriere.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Nessuna spedizione assegnata a questo corriere.</td></tr>`;
         return;
     }
 
     tbody.innerHTML = assigned.map((s) => {
-        const batchInfo = state.courierBatchByTracking[s.trackingCode];
-        const etaText = batchInfo ? `${batchInfo.estimatedDeliveryHours}h` : "-";
-
         let actionButtons = `<span class="muted-text">Nessuna azione</span>`;
         if (s.status === "CONFIRMED") {
             actionButtons = `<button type="button" class="btn btn-primary btn-sm" data-status-id="${s.id}" data-target-status="IN_TRANSIT">Avvia (IN_TRANSIT)</button>`;
@@ -551,7 +497,6 @@ function renderCourierView() {
                 <td>${escapeHtml(s.destinationZone)}</td>
                 <td>${priorityBadge(s.priority)}</td>
                 <td>${statusBadge(s.status)}</td>
-                <td>${escapeHtml(etaText)}</td>
                 <td>${s.parcels ? s.parcels.length : 0}</td>
                 <td>${s.retryCount}</td>
                 <td>
@@ -675,91 +620,6 @@ async function handleAdminLookup(event) {
         return;
     }
     await inspectShipmentInto(id, "admin-shipment-detail");
-}
-
-function addBatchRow(requestId, mode, value) {
-    if (state.batchRowCounter === 0) {
-        state.batchRowCounter = 1;
-    }
-    const container = document.getElementById("batch-rows");
-    const row = document.createElement("div");
-    row.className = "batch-row";
-    row.innerHTML = `
-        <input type="text" class="batch-req-id" value="${escapeHtml(requestId)}" placeholder="requestId" required>
-        <select class="batch-mode">
-            <option value="trackingCode" ${mode === "trackingCode" ? "selected" : ""}>Tracking Code</option>
-            <option value="courierId" ${mode === "courierId" ? "selected" : ""}>Courier ID</option>
-        </select>
-        <input type="text" class="batch-value" value="${escapeHtml(value)}" placeholder="es. TRK-12345678 oppure ID corriere">
-        <button type="button" class="btn btn-danger btn-sm batch-remove">Rimuovi</button>
-    `;
-    row.querySelector(".batch-remove").addEventListener("click", () => {
-        if (container.children.length > 1) {
-            row.remove();
-        }
-    });
-    container.appendChild(row);
-}
-
-async function handleBatchStatus(event) {
-    event.preventDefault();
-    const rows = Array.from(document.querySelectorAll("#batch-rows .batch-row"));
-    const requests = rows.map((row) => {
-        const requestId = row.querySelector(".batch-req-id").value.trim();
-        const mode = row.querySelector(".batch-mode").value;
-        const rawValue = row.querySelector(".batch-value").value.trim();
-        return {
-            requestId,
-            trackingCode: mode === "trackingCode" && rawValue ? rawValue : null,
-            courierId: mode === "courierId" && rawValue ? Number(rawValue) : null
-        };
-    });
-
-    try {
-        const result = await apiRequest("POST", "/api/logistics/shipments/batch-status", { requests });
-        renderBatchResults(result.responses || []);
-        showFeedback("success", `Batch eseguito: ${(result.responses || []).length} risposte ricevute.`);
-    } catch (err) {
-        showFeedback("error", err.message);
-    }
-}
-
-function renderBatchResults(responses) {
-    const wrap = document.getElementById("batch-results-wrap");
-    const tbody = document.getElementById("batch-results-body");
-    wrap.classList.remove("hidden");
-
-    tbody.innerHTML = responses.map((item) => {
-        const statusHtml = item.found
-            ? `<span class="badge badge-delivered">OK</span>`
-            : `<span class="badge badge-failed">NON TROVATO / ERRORE</span>`;
-
-        let detailHtml;
-        if (item.error) {
-            detailHtml = `<span>${escapeHtml(item.error)}</span>`;
-        } else if (!item.shipments || item.shipments.length === 0) {
-            detailHtml = `<span class="empty-state">Nessuna spedizione trovata.</span>`;
-        } else {
-            detailHtml = item.shipments.map((s) => `
-                <div>
-                    <code>${escapeHtml(s.trackingCode)}</code>
-                    ${statusBadge(s.status)}
-                    ${priorityBadge(s.priority)}
-                    &middot; Zona ${escapeHtml(s.destinationZone)}
-                    &middot; Stima: <strong>${s.estimatedDeliveryHours}h</strong>
-                    &middot; Retry: ${s.retryCount}
-                </div>
-            `).join("");
-        }
-
-        return `
-            <tr>
-                <td><code>${escapeHtml(item.requestId)}</code></td>
-                <td>${statusHtml}</td>
-                <td>${detailHtml}</td>
-            </tr>
-        `;
-    }).join("");
 }
 
 function formatUsername(userId) {

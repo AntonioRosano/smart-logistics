@@ -1,9 +1,9 @@
 package com.smartlogistics.config;
 
-import com.lambdaworks.crypto.SCryptUtil;
 import com.smartlogistics.model.Role;
 import com.smartlogistics.model.User;
 import com.smartlogistics.repository.UserRepository;
+import com.smartlogistics.security.PasswordHasher;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
@@ -13,18 +13,17 @@ import java.util.Optional;
 @Component
 public class DataSeeder implements CommandLineRunner {
 
-    private static final int SCRYPT_N = 32768;
-    private static final int SCRYPT_R = 8;
-    private static final int SCRYPT_P = 1;
     private static final String DEFAULT_PASSWORD = "password123";
 
     private record SeedUser(String username, Role role) {
     }
 
     private final UserRepository userRepository;
+    private final PasswordHasher passwordHasher;
 
-    public DataSeeder(UserRepository userRepository) {
+    public DataSeeder(UserRepository userRepository, PasswordHasher passwordHasher) {
         this.userRepository = userRepository;
+        this.passwordHasher = passwordHasher;
     }
 
     @Override
@@ -37,24 +36,12 @@ public class DataSeeder implements CommandLineRunner {
         for (SeedUser seed : demoUsers) {
             Optional<User> existing = userRepository.findByUsername(seed.username());
             if (existing.isEmpty()) {
-                userRepository.save(new User(seed.username(), hashPassword(DEFAULT_PASSWORD), seed.role()));
-            } else if (!isScryptHash(existing.get().getPasswordHash())) {
+                userRepository.save(new User(seed.username(), passwordHasher.hash(DEFAULT_PASSWORD), seed.role()));
+            } else if (!passwordHasher.isScryptHash(existing.get().getPasswordHash())) {
                 User user = existing.get();
-                user.setPasswordHash(hashPassword(DEFAULT_PASSWORD));
+                user.setPasswordHash(passwordHasher.hash(DEFAULT_PASSWORD));
                 userRepository.save(user);
             }
         }
-    }
-
-    public static String hashPassword(String raw) {
-        return SCryptUtil.scrypt(raw, SCRYPT_N, SCRYPT_R, SCRYPT_P);
-    }
-
-    public static boolean verifyPassword(String raw, String storedHash) {
-        return storedHash != null && isScryptHash(storedHash) && SCryptUtil.check(raw, storedHash);
-    }
-
-    private static boolean isScryptHash(String hash) {
-        return hash != null && hash.startsWith("$s0$");
     }
 }

@@ -1,14 +1,10 @@
 package com.smartlogistics;
 
-import com.smartlogistics.model.DeliveryAuditLog;
-import com.smartlogistics.model.IdempotencyRecord;
 import com.smartlogistics.model.Parcel;
 import com.smartlogistics.model.Priority;
 import com.smartlogistics.model.Shipment;
 import com.smartlogistics.model.ShipmentStatus;
 import com.smartlogistics.model.Zone;
-import com.smartlogistics.repository.DeliveryAuditLogRepository;
-import com.smartlogistics.repository.IdempotencyRecordRepository;
 import com.smartlogistics.repository.ParcelRepository;
 import com.smartlogistics.repository.ShipmentRepository;
 import org.junit.jupiter.api.Test;
@@ -19,7 +15,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 @SpringBootTest
 class DomainPersistenceTest {
@@ -29,12 +24,6 @@ class DomainPersistenceTest {
 
     @Autowired
     private ParcelRepository parcelRepository;
-
-    @Autowired
-    private IdempotencyRecordRepository idempotencyRecordRepository;
-
-    @Autowired
-    private DeliveryAuditLogRepository deliveryAuditLogRepository;
 
     @Test
     void persistsShipmentWithParcels() {
@@ -59,32 +48,6 @@ class DomainPersistenceTest {
             }
             if (savedShipment != null) {
                 shipmentRepository.delete(savedShipment);
-            }
-        }
-    }
-
-    @Test
-    void persistsIdempotencyRecordAndAuditLog() {
-        String key = "idem-test-" + UUID.randomUUID();
-        DeliveryAuditLog savedLog = null;
-        try {
-            idempotencyRecordRepository.save(
-                    new IdempotencyRecord(key, "POST /api/logistics/shipments/1/confirm", "{\"status\":\"CONFIRMED\"}")
-            );
-            savedLog = deliveryAuditLogRepository.save(
-                    new DeliveryAuditLog(1L, "client1", "CONFIRM_SHIPMENT", 15L)
-            );
-
-            IdempotencyRecord foundRecord = idempotencyRecordRepository.findById(key).orElseThrow();
-            assertEquals("{\"status\":\"CONFIRMED\"}", foundRecord.getResponsePayload());
-
-            DeliveryAuditLog foundLog = deliveryAuditLogRepository.findById(savedLog.getId()).orElseThrow();
-            assertNotNull(foundLog.getTimestamp());
-            assertEquals("CONFIRM_SHIPMENT", foundLog.getAction());
-        } finally {
-            idempotencyRecordRepository.deleteById(key);
-            if (savedLog != null) {
-                deliveryAuditLogRepository.delete(savedLog);
             }
         }
     }
