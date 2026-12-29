@@ -1,5 +1,7 @@
 package com.smartlogistics.controller;
 
+import com.smartlogistics.exception.AccessDeniedException;
+import com.smartlogistics.exception.AuthenticationException;
 import com.smartlogistics.exception.InvalidOperationException;
 import com.smartlogistics.exception.ResourceNotFoundException;
 import org.springframework.http.HttpStatus;
@@ -12,6 +14,18 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(AuthenticationException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public Map<String, String> handleAuthentication(AuthenticationException ex) {
+        return Map.of("error", ex.getMessage());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Map<String, String> handleAccessDenied(AccessDeniedException ex) {
+        return Map.of("error", ex.getMessage());
+    }
 
     @ExceptionHandler(ResourceNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
