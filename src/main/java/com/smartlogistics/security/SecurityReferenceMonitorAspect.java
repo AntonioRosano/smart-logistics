@@ -69,8 +69,14 @@ public class SecurityReferenceMonitorAspect {
         Object[] args = joinPoint.getArgs();
 
         for (int i = 0; i < parameters.length; i++) {
-            if (parameters[i].isAnnotationPresent(PathVariable.class) && args[i] instanceof Long id) {
-                return id;
+            PathVariable pathVariable = parameters[i].getAnnotation(PathVariable.class);
+            if (pathVariable != null && args[i] instanceof Long id) {
+                String varName = !pathVariable.value().isEmpty()
+                        ? pathVariable.value()
+                        : (!pathVariable.name().isEmpty() ? pathVariable.name() : parameters[i].getName());
+                if ("id".equals(varName)) {
+                    return id;
+                }
             }
         }
         return null;
