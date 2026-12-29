@@ -170,38 +170,6 @@
                 </div>
                 <div id="client-shipment-detail" class="detail-box hidden"></div>
             </div>
-
-            <!-- Request Batch -->
-            <div class="card">
-                <div class="card-header">
-                    <h2>Richiesta stato in batch (Request Batch)</h2>
-                    <button type="button" id="btn-add-batch-row" class="btn btn-secondary btn-sm">+ Aggiungi voce</button>
-                </div>
-                <p class="help-text">
-                    Invia pi&ugrave; richieste correlate da <code>requestId</code> in una singola chiamata <code>POST /api/logistics/shipments/batch-status</code>.
-                </p>
-                <form id="form-batch-status" class="stack">
-                    <div id="batch-rows" class="stack-sm"></div>
-                    <div class="actions">
-                        <button type="submit" class="btn btn-primary">Esegui batch status</button>
-                    </div>
-                </form>
-                <div id="batch-results-wrap" class="hidden">
-                    <h3>Risultati correlati</h3>
-                    <div class="table-wrap">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th>Request ID</th>
-                                    <th>Esito</th>
-                                    <th>Spedizioni / Errore</th>
-                                </tr>
-                            </thead>
-                            <tbody id="batch-results-body"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
         </section>
 
         <!-- COURIER TAB -->
@@ -209,8 +177,8 @@
             <div class="toolbar">
                 <label for="courier-select">Corriere attivo:</label>
                 <select id="courier-select"></select>
-                <button type="button" id="btn-load-courier-batch" class="btn btn-secondary btn-sm">
-                    Ricarica carico (Batch Status)
+                <button type="button" id="btn-refresh-courier" class="btn btn-secondary btn-sm">
+                    Ricarica carico
                 </button>
             </div>
 
@@ -219,7 +187,7 @@
                     <h2>Spedizioni assegnate al corriere</h2>
                 </div>
                 <p class="help-text">
-                    Carico recuperato tramite <code>POST /api/logistics/shipments/batch-status</code> per <code>courierId</code>; aggiornamenti di stato tramite <code>PUT /api/logistics/shipments/{id}/status</code>.
+                    Spedizioni assegnate al corriere selezionato; aggiornamenti di stato tramite <code>PUT /api/logistics/shipments/{id}/status</code>.
                 </p>
                 <div class="table-wrap">
                     <table class="data-table">
@@ -230,7 +198,6 @@
                                 <th>Zona</th>
                                 <th>Priorit&agrave;</th>
                                 <th>Stato</th>
-                                <th>Stima</th>
                                 <th>Pacchi</th>
                                 <th>Retry</th>
                                 <th>Azioni consegna</th>

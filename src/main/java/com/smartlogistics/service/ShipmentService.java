@@ -230,13 +230,6 @@ public class ShipmentService {
         );
     }
 
-    public static int estimateDeliveryHours(Shipment shipment) {
-        if (shipment.getStatus() == ShipmentStatus.DELIVERED) {
-            return 0;
-        }
-        return shipment.getPriority() == Priority.EXPRESS ? 24 : 72;
-    }
-
     private Shipment findShipmentOrThrow(Long shipmentId) {
         return shipmentRepository.findById(shipmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Shipment not found: " + shipmentId));

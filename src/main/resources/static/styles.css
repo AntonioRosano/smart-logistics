@@ -454,19 +454,6 @@ select:focus {
     font-size: 12.5px;
 }
 
-.batch-row {
-    display: grid;
-    grid-template-columns: 140px 150px 1fr auto;
-    gap: 8px;
-    align-items: center;
-}
-
-@media (max-width: 700px) {
-    .batch-row {
-        grid-template-columns: 1fr;
-    }
-}
-
 .inspector summary {
     cursor: pointer;
     font-weight: 600;
