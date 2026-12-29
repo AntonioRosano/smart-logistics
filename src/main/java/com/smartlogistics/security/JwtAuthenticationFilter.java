@@ -67,7 +67,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
-        String safeMessage = message == null ? "Unauthorized" : message.replace("\"", "\\\"");
+        String safeMessage = message == null
+                ? "Unauthorized"
+                : message.replace("\\", "\\\\")
+                        .replace("\"", "\\\"")
+                        .replace("\r", " ")
+                        .replace("\n", " ");
         response.getWriter().write("{\"error\":\"" + safeMessage + "\"}");
     }
 }
