@@ -30,13 +30,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,
-            FilterChain filterChain
-    ) throws ServletException, IOException {
+            FilterChain filterChain) throws ServletException, IOException {
         String path = request.getRequestURI();
         if (!isProtectedPath(path)) {
-            filterChain.doFilter(request, response);
+            filterChain.doFilter(request, response); // No JWT validation for public paths
             return;
         }
+
+        // When the browser makes a request, it includes the JWT token in the
+        // Authorization header as a Bearer token.
+        // Example: "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        // We need to extract the token from the header and verify it.
 
         String authHeader = request.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
@@ -49,7 +53,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             AuthenticatedUser authenticatedUser = jwtTokenService.verifyToken(token);
             SecurityContext.set(authenticatedUser);
             try {
-                filterChain.doFilter(request, response);
+                filterChain.doFilter(request, response); // the filter pass the request to the next filter in the chain
+                                                         // and eventually to the controller
             } finally {
                 SecurityContext.clear();
             }

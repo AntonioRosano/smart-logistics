@@ -22,21 +22,22 @@ public class Authenticator {
     public Authenticator(
             UserRepository userRepository,
             PasswordHasher passwordHasher,
-            JwtTokenService jwtTokenService
-    ) {
+            JwtTokenService jwtTokenService) {
         this.userRepository = userRepository;
         this.passwordHasher = passwordHasher;
         this.jwtTokenService = jwtTokenService;
     }
 
     public AuthResult authenticate(String username, String rawPassword) {
+        // find the user by username in the database
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new AuthenticationException("Invalid username or password"));
-
+        // verify the password using scrypt
         if (!passwordHasher.verify(rawPassword, user.getPasswordHash())) {
             throw new AuthenticationException("Invalid username or password");
         }
 
+        // generate the jwt token for the authenticated user
         String token = jwtTokenService.generateToken(user);
         return new AuthResult(token, user, jwtTokenService.getExpirationSeconds());
     }

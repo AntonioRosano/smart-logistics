@@ -22,17 +22,17 @@ public class AuthController {
 
     @PostMapping("/login")
     public LoginResponseDTO login(@Valid @RequestBody LoginRequestDTO request) {
+        // AuthResult is a record that contains the token, the user and the expiration
+        // time in seconds
         Authenticator.AuthResult result = authenticator.authenticate(
                 request.username(),
-                request.password()
-        );
+                request.password());
         User user = result.user();
         return new LoginResponseDTO(
                 result.token(),
                 user.getId(),
                 user.getUsername(),
                 user.getRole(),
-                result.expiresInSeconds()
-        );
+                result.expiresInSeconds());
     }
 }

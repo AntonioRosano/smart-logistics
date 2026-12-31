@@ -31,24 +31,34 @@ public class SecurityReferenceMonitorAspect {
         this.shipmentRepository = shipmentRepository;
     }
 
+    // @Before executes enforceAccess before the annotated method in the Controller
+    // @annotation(requireAccess) intercepts all method calls that have the
+    // @RequireAccess annotation and binds it to the requireAccess parameter
+    // RequireAccess is a custom annotation that defines the allowed roles and
+    // whether ownership must be checked
+    // JoinPoint represents the intercepted method call, giving access to its
+    // signature and runtime arguments
     @Before("@annotation(requireAccess)")
     public void enforceAccess(JoinPoint joinPoint, RequireAccess requireAccess) {
+        // Who are you?
         AuthenticatedUser user = SecurityContext.getCurrentUser();
         if (user == null) {
             throw new AuthenticationException("Authentication required");
         }
 
+        // Have you the right Role?
         boolean roleAllowed = Arrays.asList(requireAccess.roles()).contains(user.role());
         if (!roleAllowed) {
             throw new AccessDeniedException("Access denied for role " + user.role());
         }
 
+        // Do you own the resource? (optional, only if checkOwnership is true)
         if (requireAccess.checkOwnership() && user.role() != Role.ADMIN) {
-            Long shipmentId = extractShipmentId(joinPoint);
+            Long shipmentId = extractShipmentId(joinPoint); // extract the shipment id from the request path
             if (shipmentId == null) {
                 throw new AccessDeniedException("Unable to verify shipment ownership");
             }
-            Shipment shipment = shipmentRepository.findById(shipmentId)
+            Shipment shipment = shipmentRepository.findById(shipmentId) // retrieve the shipment from the database
                     .orElseThrow(() -> new ResourceNotFoundException("Shipment not found: " + shipmentId));
 
             boolean isOwner = switch (user.role()) {
@@ -60,6 +70,8 @@ public class SecurityReferenceMonitorAspect {
             if (!isOwner) {
                 throw new AccessDeniedException("Access denied: you do not own shipment " + shipmentId);
             }
+
+            // If all checks pass, allow the method to proceed
         }
     }
 
@@ -69,6 +81,7 @@ public class SecurityReferenceMonitorAspect {
         Object[] args = joinPoint.getArgs();
 
         for (int i = 0; i < parameters.length; i++) {
+            // check if the parameter is annotated with @PathVariable
             PathVariable pathVariable = parameters[i].getAnnotation(PathVariable.class);
             if (pathVariable != null && args[i] instanceof Long id) {
                 String varName = !pathVariable.value().isEmpty()
